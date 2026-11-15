@@ -212,6 +212,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
     of 400 documents and a million words take 0.3 s where they took 7.1 s. The corpus is read once
     for all the words, where it was searched once for each. End to end, a corpus of 300 documents
     and 240,000 words takes 9.1 s where it took 10.8 s (16% less); the rest is NLTK's tagger.
+- **`gephi_community_stability` scores each kind of node once (#25, rmdes).** Nodes that share a
+  community in every run, and are missing from the same runs, are interchangeable, so they are
+  scored as one and weighted by their number. On a follower graph, where most nodes are leaves
+  that go wherever their one neighbour goes, the pairwise step no longer grows with the square of
+  the node count: 20 runs take 0.2 s where they took 2.0 s at 8,000 nodes, and 0.4 s where they
+  took 33 s at 32,000. Groups and stable cores are the same as before.
 - The Gephi plugin's tests now run 87.4% of its lines and 81.1% of its branches, up from 67.2%
   and 58.1%: each endpoint is called over a real connection and its status, reply and the graph
   afterwards are checked, including every missing or unreadable field, the workspace lifecycle,
