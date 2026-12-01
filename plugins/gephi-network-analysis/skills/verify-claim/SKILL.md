@@ -1,6 +1,6 @@
 ---
 name: verify-claim
-description: Independently verify one plain-language structural claim about the loaded Gephi graph and report confirmed, refuted, or cannot tell with measurements and live-graph receipts. Use for claims about centrality, connectivity, comparison, grouping, or robustness.
+description: Independently verify one plain-language structural claim about the loaded Gephi graph and report confirmed, refuted, or cannot tell with measurements and live-graph receipts. Use for claims about centrality, connectivity, comparison, grouping, or robustness, including whether a claim depends on how the ties were defined.
 ---
 
 # Verify a Structural Claim
@@ -56,6 +56,12 @@ before choosing the method.
 5. If the claim is vague, measure the two or three plausible meanings and report
    them separately. Do not silently choose the result most favorable to the claim.
 6. Choose exactly one verdict: `confirmed`, `refuted`, or `cant_tell`.
+7. When the graph has varying weights, a column recording how certain each tie
+   is, or more than one kind of tie, run `gephi_edge_sensitivity` on the claim
+   and report the verdict with its dependence ("holds in 4 of 5 edge
+   definitions; breaks when ties below weight 2 are dropped"). A claim that holds
+   on the full graph but breaks in most definitions is weaker than its verdict
+   alone suggests: say so.
 
 ## Guardrails
 
@@ -70,7 +76,8 @@ before choosing the method.
 
 Call `gephi_claim_record` with the verbatim claim, classification, verdict,
 metric or node column, every supporting node ID, the values read for those nodes,
-other numeric evidence, the caveat, and an export path when requested. The tool
+other numeric evidence (including `holds_in` and `out_of` from an edge-sensitivity
+check), the caveat (naming any edge definition the claim breaks under), and an export path when requested. The tool
 re-reads the live graph and checks the receipts.
 
 If the result says `verified: false`, remeasure and call it again. Do not present

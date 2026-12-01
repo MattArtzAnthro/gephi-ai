@@ -30,7 +30,8 @@ number.** Do not narrate a verdict before the measurement has run.
 The measurement tools already exist; the work is picking the right one and
 reading its number honestly. `gephi_compare_nodes` and `gephi_whatif` are the
 two built for this: the first for comparing two nodes, the second for "what
-would happen if" robustness claims. A plain statistic and a ranking answer most
+would happen if" robustness claims. `gephi_edge_sensitivity` then asks whether
+the verdict survives a change in what counts as a tie. A plain statistic and a ranking answer most
 centrality and importance claims.
 
 ## The metric has to match the word
@@ -84,6 +85,34 @@ the same measure (the next-highest degree or betweenness, say), in its own
 comparison. When the two changes are close, report that the network depends on
 nodes of that rank, not on X in particular.
 
+## Does it depend on how the ties were defined?
+
+Every claim rests on one definition of a tie: every coded edge, at any weight,
+of any type, however sure the coder was. Those are coding decisions, and a
+finding can belong to them rather than to the network. When the graph has
+varying weights, a column recording how certain each tie is, or more than one
+kind of tie, run `gephi_edge_sensitivity` on the claim before reporting it:
+
+| The claim | `claim` to pass |
+|---|---|
+| "X is the key connector" | `{"kind": "top_rank", "metric": "betweenness", "node": X, "top": 3}` (or `"cut_node"` when the claim is that X holds the network together) |
+| "X is more connected than Y" | `{"kind": "higher", "metric": "degree", "a": X, "b": Y}` |
+| "A and B are linked at all" | `{"kind": "connected", "a": A, "b": B}` |
+| "A and B belong to one cluster" | `{"kind": "same_group", "a": A, "b": B}` |
+
+Pass the certainty column as `uncertain` and the tie type as `type_column`
+when the graph has them; weight cuts come by default when weights vary. The
+tool rereads the graph in the server and changes nothing in Gephi.
+
+Report the verdict with its dependence: "Confirmed on the full graph; holds in
+4 of 5 edge definitions and breaks when ties below weight 2 are dropped." A
+claim that breaks when the uncertain ties go rests on those ties, so name them.
+One that breaks only in an "only type T" row means the pattern is not visible
+within that one relation, which is a narrower question. Give the counts to
+`gephi_claim_record` under `numbers` (`holds_in`, `out_of`) and the breaking
+definitions in its caveat. A claim that holds on the full graph but breaks in
+most definitions is weaker than "confirmed" alone suggests: say so.
+
 ## "Only through C" at the group level
 
 To test whether group A reaches group B only through C, work on a copy so the
@@ -125,7 +154,8 @@ measurement on a small or skewed graph read as a strong finding: a
 `gephi_whatif` diff or a single centrality comparison on a tiny or
 unrepresentative network can mislead exactly the way any single sample can.
 Pair a surprising verdict with a check: does the number survive on the giant
-component only? Does it hold after pruning weak ties and recomputing? A claim
+component only? Does it hold with the weak or uncertain ties dropped
+(`gephi_edge_sensitivity`)? A claim
 worth verifying is worth a second look before it travels.
 
 ## Worked shape

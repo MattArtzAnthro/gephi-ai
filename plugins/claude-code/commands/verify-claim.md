@@ -30,8 +30,9 @@ Check the claim in `$ARGUMENTS` against the graph currently loaded in Gephi.
    and an honest caveat.
 
 4. **Relay the record plainly**: the verdict, the metric and the numbers, the
-   evidence nodes by label, and whether the receipts were verified against the live
-   graph. Do not soften a "refuted" or a "cannot tell". If the record says
+   evidence nodes by label, whether the receipts were verified against the live
+   graph, and, when the agent checked the edge definitions, how many the claim holds
+   in and which ones it breaks under. Do not soften a "refuted" or a "cannot tell". If the record says
    `verified: false`, say so and do not present the numbers as checked. If the
    agent reported an active filter, say that the verdict covers only the visible
    nodes.

@@ -1,0 +1,416 @@
+"""Does a structural claim survive a change in what counts as a tie?
+
+A claim about a network ("x bridges the two groups", "a and b sit in one cluster") rests on one
+definition of an edge: every coded tie, at any weight, of any type, however sure the coder was.
+Each of those is a decision someone made. This module rebuilds the graph under the other
+defensible definitions and re-measures the claim in each, so the finding can be stated with its
+dependence on those decisions: "holds in 4 of 5 edge definitions, breaks when ties below weight 2
+are dropped" rather than "x is a bridge".
+
+The definitions:
+
+- all ties: the graph as loaded, the reference every other definition is compared with;
+- weight cuts: ties below a weight dropped (given cuts, or, when the weights vary, the ties at the
+  lowest weight dropped and the ties below the median dropped);
+- uncertain ties dropped: ties whose certainty column holds a named value, or falls below a
+  threshold. Ties with no value in that column are kept and counted;
+- each edge type alone, and each edge type removed, from an attribute column, the edge label,
+  or Gephi's own edge type ("type", sent by plugin 1.8.0 and later). A column with the name
+  wins over the edge field.
+
+A definition that drops no tie or every tie is not used, and one that keeps exactly the same ties
+as an earlier one is not listed twice. Each is recorded in the notes.
+
+Everything is recomputed here, on the full graph too, with one implementation (NetworkX), so the
+definitions are compared like for like. Betweenness counts shortest paths without weights, as
+Gephi's does; groups come from Louvain over several seeds, with both directions of a directed tie
+added together. A row where the seeds disagree is flagged (seeds_split_in), so seed noise is
+reported rather than mistaken for an effect of the definition. Values within floating-point
+rounding of each other count as tied.
+"""
+
+from __future__ import annotations
+
+import math
+import numbers
+from collections import Counter
+from collections.abc import Callable
+from typing import Any
+
+import networkx as nx
+
+METRICS = ("degree", "weighted_degree", "betweenness")
+KINDS = ("top_rank", "higher", "connected", "cut_node", "same_group")
+
+#: Exact betweenness costs nodes x edges per definition; past this many nodes it is refused.
+BETWEENNESS_NODE_CAP = 3000
+#: Edge types checked one by one, most frequent first.
+MAX_TYPES = 8
+#: Louvain runs per definition for a same_group claim.
+DEFAULT_SEEDS = 5
+
+NO_VALUE = "(no value)"
+
+Edge = dict[str, Any]
+#: (name, family, indexes of the edges kept, extra fields for the report)
+Definition = tuple[str, str, frozenset[int], dict[str, Any]]
+
+
+class SensitivityError(ValueError):
+    """The request cannot be answered as asked; the message says what to change."""
+
+
+def _num(x: float) -> str:
+    return f"{x:g}"
+
+
+def _same(x: float, y: float) -> bool:
+    """Equal up to floating-point rounding. Betweenness and weight sums reach equal values by
+    different orders of addition (6.800000000000001 against 6.8), and a claim must not turn on
+    that."""
+    return math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-12)
+
+
+def _above(x: float, y: float) -> bool:
+    return x > y and not _same(x, y)
+
+
+# ── Claim ────────────────────────────────────────────────────────────────────
+
+def _resolver(nodes: list[dict[str, Any]], edges: list[Edge]) -> Callable[[Any], str]:
+    ids = {str(n["id"]) for n in nodes}
+    ids |= {str(e["source"]) for e in edges} | {str(e["target"]) for e in edges}
+    by_label: dict[str, list[str]] = {}
+    for n in nodes:
+        label = n.get("label")
+        if label is not None:
+            by_label.setdefault(str(label).casefold(), []).append(str(n["id"]))
+
+    def resolve(ref: Any) -> str:
+        ref = str(ref)
+        if ref in ids:
+            return ref
+        matches = by_label.get(ref.casefold(), [])
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise SensitivityError(
+                f"label {ref!r} names {len(matches)} nodes ({', '.join(matches[:5])}); "
+                "give the node id instead")
+        raise SensitivityError(f"no node with id or label {ref!r}")
+
+    return resolve
+
+
+def _check_claim(claim: dict[str, Any], resolve: Callable[[Any], str]) -> dict[str, Any]:
+    kind = claim.get("kind")
+    if kind not in KINDS:
+        raise SensitivityError(f"unknown claim kind {kind!r}; use one of {', '.join(KINDS)}")
+
+    def need(field: str) -> Any:
+        if claim.get(field) in (None, ""):
+            raise SensitivityError(f"claim {kind!r} needs {field!r}")
+        return claim[field]
+
+    out: dict[str, Any] = {"kind": kind}
+    if kind in ("top_rank", "higher"):
+        metric = need("metric")
+        if metric not in METRICS:
+            raise SensitivityError(f"unknown metric {metric!r}; use one of {', '.join(METRICS)}")
+        out["metric"] = metric
+    if kind in ("top_rank", "cut_node"):
+        out["node"] = resolve(need("node"))
+    if kind == "top_rank":
+        top = need("top")
+        if not isinstance(top, int) or isinstance(top, bool) or top < 1:
+            raise SensitivityError(f"'top' must be a whole number of at least 1, not {top!r}")
+        out["top"] = top
+    if kind in ("higher", "connected", "same_group"):
+        out["a"] = resolve(need("a"))
+        out["b"] = resolve(need("b"))
+    if kind == "same_group":
+        seeds = claim.get("seeds", DEFAULT_SEEDS)
+        if not isinstance(seeds, int) or isinstance(seeds, bool) or seeds < 1:
+            raise SensitivityError(f"'seeds' must be a whole number of at least 1, not {seeds!r}")
+        out["seeds"] = seeds
+    return out
+
+
+# ── Definitions ──────────────────────────────────────────────────────────────
+
+#: Fields of the edge itself that a type or uncertainty rule may name, when no column has that
+#: name: the label, and Gephi's own edge type, which plugin 1.8.0 and later send as `type`.
+EDGE_FIELDS = ("label", "type")
+
+
+def _type_of(edge: dict[str, Any], column: str) -> str:
+    attrs = edge.get("attributes") or {}
+    if column in attrs:
+        return str(attrs[column])
+    if column in EDGE_FIELDS and edge.get(column) is not None:
+        return str(edge[column])
+    return NO_VALUE
+
+
+def _carries(edge: dict[str, Any], column: str) -> bool:
+    return column in (edge.get("attributes") or {}) or (
+        column in EDGE_FIELDS and edge.get(column) is not None)
+
+
+def _as_number(value: Any) -> float | None:
+    """A number, or text holding one (a numeric column imported from CSV as text); else None."""
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        return float(value)
+    return None  # a boolean is a yes or no, not a measure
+
+
+def _weight_cuts(edges: list[Edge], given: list[float] | None, notes: list[str]) -> list[float]:
+    if given:
+        return sorted({float(c) for c in given})
+    weights = sorted(float(e.get("weight", 1.0)) for e in edges)
+    if weights[0] == weights[-1]:
+        notes.append(f"every tie has weight {_num(weights[0])}, so no weight cut applies")
+        return []
+    # Drop the ties at the lowest weight, then the ties below the median. The first always drops
+    # something when weights vary, even when most ties sit at the minimum and the median is the
+    # minimum too (a heavy-tailed or repeated-tie network).
+    above_min = min(w for w in weights if w > weights[0])
+    median = weights[len(weights) // 2]
+    return [above_min] + ([median] if median > above_min else [])
+
+
+def _uncertain_rule(edges: list[Edge], rule: dict[str, Any]
+                    ) -> tuple[str, Callable[[Edge], bool | None]]:
+    column = rule.get("column")
+    if not column:
+        raise SensitivityError("the uncertainty rule needs a 'column'")
+    if not any(_carries(e, column) for e in edges):
+        raise SensitivityError(f"no edge carries a {column!r} value; check the column name "
+                               "with gephi_get_columns")
+    if rule.get("values"):
+        texts = {str(v).casefold() for v in rule["values"]}
+        nums = {n for n in map(_as_number, rule["values"]) if n is not None}
+        name = f"without uncertain ties ({column} in {', '.join(map(str, rule['values']))})"
+
+        def is_uncertain(e: Edge) -> bool | None:
+            if not _carries(e, column):
+                return None
+            attrs = e.get("attributes") or {}
+            raw = attrs[column] if column in attrs else e.get(column)
+            number = _as_number(raw)
+            # Gephi sends a Double column's 0 as 0.0, so a number matches a number.
+            return (str(raw).casefold() in texts
+                    or (number is not None and any(_same(number, n) for n in nums)))
+        return name, is_uncertain
+    if rule.get("below") is not None:
+        below = float(rule["below"])
+        name = f"without uncertain ties ({column} < {_num(below)})"
+
+        def is_below(e: Edge) -> bool | None:
+            value = _as_number((e.get("attributes") or {}).get(column))
+            return None if value is None else value < below
+        if all(is_below(e) is None for e in edges):
+            raise SensitivityError(f"no edge has a number in {column!r}, so a threshold cannot "
+                                   "apply; use 'values' for a text column")
+        return name, is_below
+    raise SensitivityError("the uncertainty rule needs 'values' (the values that mark a tie as "
+                           "uncertain) or 'below' (a threshold on a numeric column)")
+
+
+def _definitions(edges: list[Edge], *, drop_weight_below: list[float] | None,
+                 uncertain: dict[str, Any] | None, type_column: str | None, max_types: int,
+                 notes: list[str]) -> list[Definition]:
+    """(name, family, kept edge indexes, extra fields) for every definition, the full graph first."""
+    everything = frozenset(range(len(edges)))
+    defs: list[Definition] = [
+        ("all ties", "full", everything, {})]
+
+    def by_weight(cut: float) -> None:
+        keep = frozenset(i for i, e in enumerate(edges) if float(e.get("weight", 1.0)) >= cut)
+        defs.append((f"weight >= {_num(cut)}", "weight", keep, {}))
+
+    # Cuts the person named come first. Automatic cuts come last, so when one keeps the same
+    # ties as a definition the person asked for, theirs is the one listed.
+    cuts = _weight_cuts(edges, drop_weight_below, notes)
+    if drop_weight_below:
+        for cut in cuts:
+            by_weight(cut)
+
+    if uncertain is not None:
+        name, test = _uncertain_rule(edges, uncertain)
+        verdicts = [test(e) for e in edges]
+        keep = frozenset(i for i, v in enumerate(verdicts) if not v)
+        defs.append((name, "uncertain", keep,
+                     {"edges_without_value": sum(v is None for v in verdicts)}))
+
+    if type_column is not None:
+        if not any(_carries(e, type_column) for e in edges):
+            if type_column == "type":
+                raise SensitivityError(
+                    "no edge carries a type: Gephi's own edge type is sent by the Gephi AI plugin "
+                    "from 1.8.0 (update it in Gephi's Tools > Plugins), and edges added without "
+                    "edge_type have none; a type kept in a column is read by that column's name")
+            raise SensitivityError(f"no edge carries a {type_column!r} value; check the column "
+                                   "name with gephi_get_columns, or use 'label' or 'type'")
+        counts = Counter(_type_of(e, type_column) for e in edges)
+        if len(counts) < 2:
+            notes.append(f"every tie has one value of {type_column!r}, so there are no edge types "
+                         "to compare")
+        else:
+            ranked = [t for t, _ in counts.most_common()]
+            checked, skipped = ranked[:max_types], ranked[max_types:]
+            if skipped:
+                notes.append(f"{len(skipped)} more edge types not checked one by one: "
+                             f"{', '.join(skipped)}")
+            for t in checked:
+                keep = frozenset(i for i, e in enumerate(edges) if _type_of(e, type_column) == t)
+                defs.append((f"only {type_column} = {t}", "type_only", keep, {}))
+            for t in checked:
+                keep = frozenset(i for i, e in enumerate(edges) if _type_of(e, type_column) != t)
+                defs.append((f"without {type_column} = {t}", "type_without", keep, {}))
+
+    if not drop_weight_below:
+        for cut in cuts:
+            by_weight(cut)
+
+    used: list[Definition] = []
+    seen: dict[frozenset[int], str] = {}
+    for name, family, keep, extra in defs:
+        if family != "full" and not keep:
+            notes.append(f"{name} drops every tie, so it is not used")
+        elif family != "full" and keep == everything:
+            notes.append(f"{name} drops no tie, so it is not used")
+        elif keep in seen:
+            notes.append(f"{name} keeps the same ties as {seen[keep]}, so it is listed once")
+        else:
+            seen[keep] = name
+            used.append((name, family, keep, extra))
+    return used
+
+
+# ── Measurement ──────────────────────────────────────────────────────────────
+
+def _graphs(node_ids: list[str], edges: list[Edge], keep: frozenset[int], directed: bool
+            ) -> tuple[nx.MultiGraph, nx.Graph]:
+    multi = nx.MultiDiGraph() if directed else nx.MultiGraph()
+    multi.add_nodes_from(node_ids)
+    for i in sorted(keep):
+        e = edges[i]
+        multi.add_edge(str(e["source"]), str(e["target"]), weight=float(e.get("weight", 1.0)))
+    return multi, _collapse(multi, nx.DiGraph() if directed else nx.Graph())
+
+
+def _collapse(multi: nx.MultiGraph, simple: nx.Graph) -> nx.Graph:
+    """One edge per pair, weights added: parallel ties, and on an undirected target both
+    directions of a two-way tie, count once with their combined weight."""
+    simple.add_nodes_from(multi.nodes)
+    for u, v, w in multi.edges(data="weight"):
+        if simple.has_edge(u, v):
+            simple[u][v]["weight"] += w
+        else:
+            simple.add_edge(u, v, weight=w)
+    return simple
+
+
+def _metric(name: str, multi: nx.MultiGraph, simple: nx.Graph) -> dict[str, float]:
+    if name == "degree":
+        return dict(multi.degree())
+    if name == "weighted_degree":
+        return dict(multi.degree(weight="weight"))
+    return nx.betweenness_centrality(simple, normalized=False)
+
+
+def _measure(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph) -> dict[str, Any]:
+    kind = claim["kind"]
+    if kind == "top_rank":
+        values = _metric(claim["metric"], multi, simple)
+        mine = values[claim["node"]]
+        rank = 1 + sum(1 for v in values.values() if _above(v, mine))
+        # Holds only if the node is in the top k even when ties are counted against it: when
+        # every node scores 0, none of them is "the" top node.
+        at_or_above = sum(1 for v in values.values() if not _above(mine, v))
+        return {"holds": at_or_above <= claim["top"], "value": mine, "rank": rank,
+                "tied_with": at_or_above - rank}
+    if kind == "higher":
+        values = _metric(claim["metric"], multi, simple)
+        a, b = values[claim["a"]], values[claim["b"]]
+        return {"holds": _above(a, b), "values": {claim["a"]: a, claim["b"]: b}}
+    undirected = _collapse(multi, nx.Graph()) if simple.is_directed() else simple
+    if kind == "connected":
+        return {"holds": nx.has_path(undirected, claim["a"], claim["b"])}
+    if kind == "cut_node":
+        node = claim["node"]
+        return {"holds": node in set(nx.articulation_points(undirected)),
+                "degree": multi.degree(node)}
+    seeds = claim["seeds"]
+    together = 0
+    for seed in range(seeds):
+        groups = nx.community.louvain_communities(undirected, weight="weight", seed=seed)
+        # Louvain places every node in exactly one group.
+        together += claim["b"] in next(g for g in groups if claim["a"] in g)
+    return {"holds": together * 2 > seeds, "together_in": f"{together} of {seeds} seeds",
+            "seeds_split": 0 < together < seeds}
+
+
+def _summary(variants: list[dict[str, Any]]) -> dict[str, Any]:
+    full = variants[0]["holds"]
+    held = [v["name"] for v in variants if v["holds"]]
+    broke = [v["name"] for v in variants if not v["holds"]]
+    k, n = len(held), len(variants)
+    split = [v["name"] for v in variants if v.get("seeds_split")]
+    if not full:
+        sentence = (f"The claim does not hold on the full graph; it holds in {k} of {n} edge "
+                    "definitions.")
+    elif not broke:
+        sentence = f"Holds in every edge definition tested ({k} of {n})."
+    else:
+        sentence = f"Holds in {k} of {n} edge definitions; breaks with: {'; '.join(broke)}."
+    if split:
+        # A split across seeds is the algorithm's noise, not the definition's effect: a row
+        # that moves from 3 of 5 seeds to 2 of 5 has not shown the claim depends on the ties.
+        sentence += (f" Louvain seeds disagreed in: {'; '.join(split)}; a verdict there is the "
+                     "majority of a split, not a firm result.")
+    return {"holds_on_full_graph": full, "holds_in": k, "out_of": n,
+            "breaks_in": broke, "seeds_split_in": split, "sentence": sentence}
+
+
+def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[str, Any], *,
+        directed: bool, drop_weight_below: list[float] | None = None,
+        uncertain: dict[str, Any] | None = None, type_column: str | None = None,
+        max_types: int = MAX_TYPES,
+        betweenness_node_cap: int = BETWEENNESS_NODE_CAP) -> dict[str, Any]:
+    """Measure `claim` under every edge definition and report where it holds.
+
+    nodes: [{"id", "label"?}]; edges: [{"source", "target", "weight"?, "label"?, "attributes"?}],
+    as Gephi's /graph/nodes and /graph/edges return them. Raises SensitivityError for a request
+    that cannot be answered as asked.
+    """
+    if not edges:
+        raise SensitivityError("the graph has no edges, so there is no edge definition to vary")
+    resolve = _resolver(nodes, edges)
+    checked = _check_claim(claim, resolve)
+    node_ids = sorted({str(n["id"]) for n in nodes}
+                      | {str(e["source"]) for e in edges} | {str(e["target"]) for e in edges})
+    if checked.get("metric") == "betweenness" and len(node_ids) > betweenness_node_cap:
+        raise SensitivityError(
+            f"exact betweenness on {len(node_ids)} nodes, once per edge definition, is past the "
+            f"{betweenness_node_cap}-node limit; use degree, or check the claim on a subgraph "
+            "(an ego network or one component)")
+
+    notes: list[str] = []
+    variants = []
+    for name, family, keep, extra in _definitions(
+            edges, drop_weight_below=drop_weight_below, uncertain=uncertain,
+            type_column=type_column, max_types=max_types, notes=notes):
+        multi, simple = _graphs(node_ids, edges, keep, directed)
+        variants.append({"name": name, "family": family, "edges_kept": len(keep),
+                         "edges_dropped": len(edges) - len(keep), **extra,
+                         **_measure(checked, multi, simple)})
+    return {"claim": checked,
+            "graph": {"nodes": len(node_ids), "edges": len(edges), "directed": directed},
+            "variants": variants, "summary": _summary(variants), "notes": notes}

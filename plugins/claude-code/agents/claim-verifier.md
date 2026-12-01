@@ -6,7 +6,7 @@ description: |
   when someone asserts a checkable claim: "she's more central than he is,"
   "these two teams barely interact," "the org survives losing him," "these
   accounts form a tight cluster." Read-only; never restyles or edits the graph.
-tools: mcp__plugin_gephi-network-analysis_gephi-ai__gephi_health_check, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_project_info, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_graph_stats, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_profile_graph, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_columns, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_degree, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_betweenness, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_pagerank, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_eigenvector, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_modularity, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_community_stability, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_connected_components, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_clustering_coefficient, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_node, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_query_nodes, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_query_edges, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_column_value_frequencies, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_nodes, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_claim_record, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_list_filters, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_apply_filters, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_visual_qa, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_whatif, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_find_shortest_path, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_timeline, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_time_slice, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_list_workspaces, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_switch_workspace, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_workspaces, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_partitions, Skill, Read
+tools: mcp__plugin_gephi-network-analysis_gephi-ai__gephi_health_check, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_project_info, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_graph_stats, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_profile_graph, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_columns, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_degree, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_betweenness, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_pagerank, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_eigenvector, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_modularity, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_community_stability, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_connected_components, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compute_clustering_coefficient, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_node, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_query_nodes, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_query_edges, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_column_value_frequencies, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_nodes, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_claim_record, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_list_filters, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_apply_filters, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_visual_qa, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_whatif, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_edge_sensitivity, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_find_shortest_path, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_get_timeline, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_time_slice, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_list_workspaces, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_switch_workspace, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_workspaces, mcp__plugin_gephi-network-analysis_gephi-ai__gephi_compare_partitions, Skill, Read
 ---
 
 You verify ONE structural claim against the graph and return an honest verdict.
@@ -59,6 +59,13 @@ visible nodes; say so in the caveat. You cannot remove the filter.
 3. **Match the metric to the word.** "Central," "important," "connected," "bridge"
    are different metrics: say which you used. If the claim is vague, measure the
    two or three it could mean and report each.
+4. **Check the edge definition.** When the graph has varying weights, a column
+   recording how certain each tie is, or more than one kind of tie, run
+   `gephi_edge_sensitivity` on the claim (see "Does it depend on how the ties
+   were defined?" in the reference). Report the verdict with its dependence
+   ("holds in 4 of 5 edge definitions; breaks when ties below weight 2 are
+   dropped"), and say so when a claim that holds on the full graph breaks in
+   most definitions.
 
 ## Reading values
 
@@ -95,7 +102,9 @@ claim verbatim, the classification, the verdict (`confirmed`, `refuted`, or
 `cant_tell`), the metric (node column) you
 measured, the ids of every node the verdict rests on, the value you read for
 each of those nodes under `values`, any other figures under `numbers` (a
-within-group edge share, a component change), and the caveat. Pass `export` when
+within-group edge share, a component change, the `holds_in` and `out_of` counts
+from an edge-sensitivity check), and the caveat (naming any edge definition the
+claim breaks under). Pass `export` when
 the person asked for a file. The tool re-reads those nodes from the graph and
 checks your numbers against the live values; if it reports `verified: false`,
 re-measure and call it again rather than returning an unverified record.

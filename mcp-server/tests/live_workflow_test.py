@@ -23,6 +23,9 @@ of network, and checks each property after the calls that could break it:
     partition_fit          visual_qa reads a known grouping and gives a separation
     claim_receipts         a claim with live values verifies; one with a wrong value does not
     compare_missing        comparing on a metric not yet computed is an error, not a number
+    edge_sensitivity_reads the edge-sensitivity check reads every node and edge Gephi holds,
+                           measures the top node's degree as networkx does, tries weight cuts
+                           exactly when the weights vary, and leaves the partition alone
     undo_restores          snapshot, a destructive filter, then undo restores the node count
     two_mode_tools         (two-mode networks) bipartite layout is in the receipt; projection runs
     timeline               (timestamped networks) Gephi reads the network as dynamic, over its range
@@ -196,6 +199,23 @@ async def check(name: str, graph: "nx.Graph", workdir: Path) -> list[tuple[str, 
            and await partition() == mine,
            f"legend {len(before.get('legend', []))}->{len(after.get('legend', []))}, "
            f"statistics {len(before.get('statistics', []))}->{len(after.get('statistics', []))}")
+
+    # The check reads the graph from Gephi's real replies, which the unit suite only mocks.
+    sens = await call(g.gephi_edge_sensitivity,
+                      claim={"kind": "top_rank", "metric": "degree", "node": str(top), "top": 1})
+    full = (sens.get("variants") or [{}])[0]
+    weights_vary = len({d.get("weight", 1.0) for _, _, d in graph.edges(data=True)}) > 1
+    has_weight_cuts = any(v.get("family") == "weight" for v in sens.get("variants", []))
+    record("edge_sensitivity_reads",
+           sens.get("success") is True
+           and sens["graph"]["nodes"] == graph.number_of_nodes()
+           and sens["graph"]["edges"] == graph.number_of_edges()
+           and full.get("value") == graph.degree(top)
+           and has_weight_cuts == weights_vary
+           and await partition() == mine,
+           f"{sens.get('graph')}, degree {full.get('value')} vs {graph.degree(top)}, "
+           f"weight cuts {has_weight_cuts} (weights vary {weights_vary}): "
+           f"{(sens.get('summary') or {}).get('sentence') or sens.get('error')}")
 
     if has_group:
         qa = await call(g.gephi_visual_qa, partition_column="group")

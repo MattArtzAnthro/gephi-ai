@@ -44,6 +44,8 @@ import gephi_mcp_viewer
 import text_network
 from bipartite import bipartite_positions, column_value, project_bipartite, split_modes
 from community_stability import consensus
+from edge_sensitivity import SensitivityError
+from edge_sensitivity import run as edge_sensitivity_run
 from graph_diff import diff_graphs
 from legend import legend_document
 from partition_match import compare_partitions
@@ -267,7 +269,7 @@ _READ_ONLY = {
     "gephi_list_filters", "gephi_get_timeline", "gephi_column_value_frequencies",
     "gephi_detect_duplicates", "gephi_get_preview_settings", "gephi_get_perspective",
     "gephi_get_selection", "gephi_view_graph", "gephi_whatif", "gephi_compare_nodes",
-    "gephi_compare_partitions",
+    "gephi_compare_partitions", "gephi_edge_sensitivity",
 }
 _DESTRUCTIVE = {
     "gephi_create_project", "gephi_open_project", "gephi_delete_workspace",
@@ -3456,8 +3458,8 @@ async def gephi_session_receipt(file: str | None = None) -> str:
     record: the visual mappings in force, the statistics run and the parameters they ran under,
     the layout and its settings, and the plugin and server versions.
 
-    `analyses` lists each partition comparison and community-stability run with its headline
-    numbers. `earlier` keeps the records of graphs that were on screen before in this session
+    `analyses` lists each partition comparison, community-stability run and edge-sensitivity
+    check with its headline numbers. `earlier` keeps the records of graphs that were on screen before in this session
     (each with `ended_by`: an import, another workspace, a time slice), so that work is not
     lost; they do not describe the graph on screen now.
 
@@ -4617,6 +4619,99 @@ async def gephi_whatif(edits: list[dict[str, Any]], include_slow: bool = False) 
 
     outcome["cleanup"] = cleanup
     return fmt(outcome)
+
+
+#: Edges read for gephi_edge_sensitivity in one request. Past it the tool refuses rather than
+#: measure a partial graph.
+SENSITIVITY_MAX_EDGES = 200_000
+
+
+@_tool(name="gephi_edge_sensitivity")
+async def gephi_edge_sensitivity(claim: dict[str, Any],
+                                 drop_weight_below: list[float] | None = None,
+                                 uncertain: dict[str, Any] | None = None,
+                                 type_column: str | None = None) -> str:
+    """Does a structural claim depend on how the ties were defined? Re-measures it under each edge definition.
+
+    A claim rests on one definition of a tie: every coded edge, at any weight, of any type,
+    however sure the coder was. This rebuilds the graph under the other defensible definitions
+    and measures the claim in each, so the finding can be stated with its dependence on those
+    coding decisions ("holds in 4 of 5 edge definitions; breaks when ties below weight 2 are
+    dropped"). Read-only: it reads the full graph once (filters are ignored) and computes
+    everything in the server, so nothing in Gephi changes. Complements gephi_community_stability
+    (is a partition stable across runs?) and gephi_whatif (does the network survive losing a
+    node?); this asks whether the claim survives a change in what counts as an edge.
+
+    claim, one of:
+      - {"kind": "top_rank", "metric": M, "node": id, "top": k}: node is in the top k on M,
+        ties counted against it
+      - {"kind": "higher", "metric": M, "a": id, "b": id}: a scores higher than b on M
+      - {"kind": "connected", "a": id, "b": id}: some path joins a and b (direction ignored)
+      - {"kind": "cut_node", "node": id}: removing the node disconnects others (a broker)
+      - {"kind": "same_group", "a": id, "b": id, "seeds"?: 5}: Louvain puts a and b together
+        in most seeds
+      M is "degree", "weighted_degree", or "betweenness" (unweighted shortest paths, as Gephi
+      counts them; refused past 3,000 nodes). A node may be named by id or by a unique label.
+    drop_weight_below: weight cuts to try, e.g. [2]. Omitted, and when weights vary, two cuts
+      are tried: the ties at the lowest weight dropped, and the ties below the median dropped.
+    uncertain: drop ties marked uncertain, as {"column": c, "values": [...]} (values matched
+      without case) or {"column": c, "below": x} for a numeric column. Ties with no value in c
+      are kept and counted.
+    type_column: an edge column holding the edge type, or "label", or "type" for Gephi's own
+      edge type (the one gephi_add_edges' edge_type sets; sent by plugin 1.8.0 and later). Each
+      type is tried alone and each one removed (the 8 most frequent types; any others are named
+      in notes).
+
+    Every measurement is recomputed here, on the full graph too, so values can differ slightly
+    from Gephi's own columns; the full-graph row is the reference for the others. A definition
+    that drops no tie or every tie is skipped, and one that keeps the same ties as another is
+    listed once; notes say which. "Only type T" asks a narrower question (does the pattern exist
+    within one relation?), so a claim breaking there is expected more often than elsewhere.
+
+    Returns {success, claim, graph, variants, summary, notes}. Each variant gives its name,
+    family, edges kept and dropped, whether the claim holds, and the measured values. summary
+    gives holds_on_full_graph, holds_in, out_of, breaks_in, seeds_split_in (rows where the
+    Louvain seeds disagreed, so the verdict is a majority of a split, not a firm result), and a
+    sentence to report. Values within floating-point rounding of each other count as tied. Pass the
+    counts to gephi_claim_record under `numbers`, and say in its caveat where the claim breaks.
+    """
+    nodes = await gephi.request("GET", "/graph/nodes", params={"columns": "label", "limit": 10**9})
+    if not nodes.get("success", True):
+        return fmt(nodes)
+    node_list = nodes.get("nodes") or []
+    node_total = nodes.get("total")
+    if isinstance(node_total, int) and node_total > len(node_list):
+        return fmt({"success": False,
+                    "error": f"the graph has {node_total} nodes and {len(node_list)} were "
+                             "read, so the check would measure part of the graph; try again"})
+    edges = await gephi.request("GET", "/graph/edges", params={"limit": SENSITIVITY_MAX_EDGES},
+                                timeout=SLOW_REQUEST_TIMEOUT)
+    if not edges.get("success", True):
+        return fmt(edges)
+    edge_list = edges.get("edges") or []
+    total = edges.get("total")
+    if isinstance(total, int) and total > len(edge_list):
+        return fmt({"success": False,
+                    "error": f"the graph has {total} edges and {len(edge_list)} were read; "
+                             f"past {SENSITIVITY_MAX_EDGES} edges this check refuses rather "
+                             "than measure part of the graph. Check the claim on a subgraph "
+                             "(an ego network or one component) in its own workspace."})
+    directed_flags = {bool(e.get("directed")) for e in edge_list}
+    directed = directed_flags == {True}
+    try:
+        result = await asyncio.to_thread(
+            edge_sensitivity_run, node_list, edge_list, claim,
+            directed=directed, drop_weight_below=drop_weight_below, uncertain=uncertain,
+            type_column=type_column)
+    except SensitivityError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    if len(directed_flags) > 1:
+        result["notes"].append("the graph mixes directed and undirected edges; it was measured "
+                               "as undirected")
+    LEDGER.record("edge_sensitivity", claim=result["claim"],
+                  definitions=[v["name"] for v in result["variants"]],
+                  holds_in=result["summary"]["holds_in"], out_of=result["summary"]["out_of"])
+    return fmt({"success": True, **result})
 
 
 @_tool(name="gephi_compare_nodes")

@@ -206,10 +206,10 @@ async def test_export_screenshot_overrides(rec):
     }
 
 
-def test_all_121_tools_registered():
+def test_all_122_tools_registered():
     """Regression guard: every tool stays registered with its expected name."""
     names = {t.name for t in gephi_mcp.mcp._tool_manager.list_tools()}
-    assert len(names) == 121, f"expected 121 tools, found {len(names)}"
+    assert len(names) == 122, f"expected 122 tools, found {len(names)}"
     for expected in (
         "gephi_health_check", "gephi_get_node", "gephi_duplicate_workspace",
         "gephi_rename_workspace", "gephi_export_csv", "gephi_compute_modularity",

@@ -9,14 +9,14 @@ description: |
   and ship every map with its caption.
 metadata:
   author: Matt Artz
-  version: "1.23.3"
+  version: "1.24.0"
 ---
 
 # Gephi Network Analysis Skill
 
-*Skill version 1.23.3. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
+*Skill version 1.24.0. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
 
-You have access to 121 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; fully-qualified names may include a server namespace) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
+You have access to 122 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; fully-qualified names may include a server namespace) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
 
 Write for someone who has never used network software. The first time you use a technical term with the person, gloss it in a few words.
 
@@ -144,6 +144,7 @@ The full five-pass Beautiful Graph Recipe (settings, preview values, and trouble
 - `gephi_apply_filter` and `gephi_apply_filters` hide nodes and change nothing; `gephi_reset_filters` shows them again. Pass `dry_run` to count what a filter would hide or remove before running it. The remove and extract tools delete, keep one undo level, and have no redo; for an experiment, duplicate the workspace first.
 - Tools that clear, bulk-remove, merge, extract, or prune the graph take an undo snapshot first and report `undo_available`; `gephi_undo` restores it. Verify after each such step before taking the next. Run `gephi_remove_isolates` with `dry_run` first and say how many would go. These take no snapshot: `gephi_remove_node`, `gephi_remove_edge`, and `gephi_apply_filter` or `gephi_apply_filters` with `action="column"` (it writes a column). Call `gephi_snapshot` first if you may need to undo one of them, or before a risky run of small edits.
 - For "what if X were gone", use `gephi_whatif`: it edits a throwaway copy and reports the change, and the real graph is never touched.
+- For "does this finding depend on how the ties were coded", use `gephi_edge_sensitivity`: it re-measures a claim with weak or uncertain ties dropped and per edge type, reports how many definitions it holds in, and changes nothing in Gephi.
 - To keep outlier nodes in frame, prefer strong gravity at a small value over deleting them.
 - See references/filtering.md for turning a plain-language filter into a Gephi filter.
 
@@ -166,7 +167,7 @@ When a person is watching the Gephi window while you work (teaching, demos, pair
 - **Build and edit:** `gephi_add_node`, `gephi_add_nodes`, `gephi_add_edge`, `gephi_add_edges`, `gephi_remove_node`, `gephi_bulk_remove_nodes`, `gephi_remove_edge`, `gephi_clear_graph`, `gephi_set_node_label`, `gephi_set_edge_label`, `gephi_set_node_attributes`, `gephi_set_edge_attributes`, `gephi_set_edge_weight`, `gephi_set_node_position`, `gephi_batch_set_positions`, `gephi_text_to_network`, `gephi_extract_backbone` (disparity-filter pruning, a principled alternative to a flat weight cutoff).
 - **Read:** `gephi_get_graph_stats`, `gephi_get_graph_type`, `gephi_get_columns`, `gephi_get_node`, `gephi_query_nodes`, `gephi_query_edges`, `gephi_profile_graph`.
 - **Statistics** (column written): `gephi_compute_modularity` (`modularity_class`), `gephi_compute_degree` (`degree`, `indegree`, `outdegree`), `gephi_compute_betweenness` (`betweenesscentrality`, `closnesscentrality`, `eccentricity`, `harmonicclosnesscentrality`), `gephi_compute_pagerank` (`pageranks`), `gephi_compute_eigenvector` (`eigencentrality`), `gephi_compute_hits` (`authority`, `hub`), `gephi_compute_connected_components` (`componentnumber`), `gephi_compute_clustering_coefficient` (`clustering`), `gephi_compute_avg_path_length` (values only), `gephi_community_stability` (`stable_core`, `consensus_community`, `community_stability`), `gephi_list_statistics`, `gephi_run_statistic`, `gephi_stop_statistic`.
-- **Claims and counterfactuals:** `gephi_compare_nodes`, `gephi_find_shortest_path` (`equally_short_paths` above 1 means no single middle node is "the" link), `gephi_whatif`, `gephi_compare_workspaces`, `gephi_claim_record`, `gephi_compare_partitions` (two groupings of the same nodes: cross-table, which known value each group mostly holds, and agreement scores). See references/claim-verification.md.
+- **Claims and counterfactuals:** `gephi_compare_nodes`, `gephi_find_shortest_path` (`equally_short_paths` above 1 means no single middle node is "the" link), `gephi_whatif`, `gephi_edge_sensitivity` (does the claim hold when weak or uncertain ties are dropped, or per edge type?), `gephi_compare_workspaces`, `gephi_claim_record`, `gephi_compare_partitions` (two groupings of the same nodes: cross-table, which known value each group mostly holds, and agreement scores). See references/claim-verification.md.
 - **Two-mode networks:** `gephi_bipartite_layout` (needs a `mode_column` with two values), `gephi_bipartite_projection` (collapses to one mode in a new workspace; `weighting` "jaccard" keeps the most active people from dominating "who is closest", and "newman" counts a small shared event more than a large one).
 - **Appearance:** `gephi_color_by_partition`, `gephi_color_by_ranking`, `gephi_color_edges_by_partition`, `gephi_size_by_ranking`, `gephi_set_node_color`, `gephi_set_node_size`, `gephi_batch_set_node_colors`, `gephi_set_edge_color`, `gephi_edge_thickness_by_weight`, `gephi_reset_appearance`, `gephi_label_clusters`.
 - **Layout:** `gephi_run_layout`, `gephi_stop_layout`, `gephi_get_layout_status`, `gephi_get_available_layouts`, `gephi_get_layout_properties`, `gephi_set_layout_properties`, `gephi_community_layout`, `gephi_similarity_layout`, `gephi_visual_qa`.

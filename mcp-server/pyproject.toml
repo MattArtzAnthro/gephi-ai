@@ -1,6 +1,6 @@
 [project]
 name = "gephi-ai"
-version = "1.24.3"
+version = "1.25.0"
 description = "MCP Server for controlling Gephi Desktop via remote API"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -28,6 +28,8 @@ dependencies = [
     "scipy>=1.10",
     "nltk>=3.8",
     "pillow>=10.0",
+    # gephi_edge_sensitivity rebuilds and re-measures the graph per edge definition.
+    "networkx>=3.4,<4",
 ]
 
 [project.urls]
@@ -130,7 +132,7 @@ exclude_dirs = [".venv", "tests", "dist"]
 
 [tool.mutmut]
 # Mutation testing for the modules with real logic: `mutmut run`, then `mutmut results`.
-source_paths = ["community_stability.py", "session_ledger.py", "partition_match.py", "graph_diff.py", "stats_integrity.py"]
+source_paths = ["community_stability.py", "edge_sensitivity.py", "session_ledger.py", "partition_match.py", "graph_diff.py", "stats_integrity.py"]
 # The tests that exercise the mutated modules (the repo-level drift tests cannot run in mutmut's copy).
-pytest_add_cli_args_test_selection = ["tests/test_mutation_stats_integrity.py", "tests/test_mutation_graph_diff.py", "tests/test_mutation_partition_match.py", "tests/test_mutation_session_ledger.py", "tests/test_mutation_community_stability.py", "tests/test_best_effort_is_logged.py", "tests/test_community_stability_tool.py", "tests/test_community_stability.py", "tests/test_graph_diff.py", "tests/test_legend_tool.py", "tests/test_ledger_survives_snapshot.py", "tests/test_partition_match.py", "tests/test_receipt_across_graphs.py", "tests/test_session_ledger.py", "tests/test_stat_caveat_attachment.py", "tests/test_stats_integrity.py", "tests/test_group_c_tools.py", "tests/test_export_figure_tool.py"]
-also_copy = ["bipartite.py", "caveats.json", "community_stability.py", "figure.py", "gephi_mcp.py", "gephi_mcp_viewer", "graph_diff.py", "legend.py", "partition_match.py", "probe_verdicts.py", "pyproject.toml", "session_ledger.py", "stats_integrity.py", "text_network.py", "wsl_paths.py"]
+pytest_add_cli_args_test_selection = ["tests/test_edge_sensitivity.py", "tests/test_edge_sensitivity_tool.py", "tests/test_mutation_stats_integrity.py", "tests/test_mutation_graph_diff.py", "tests/test_mutation_partition_match.py", "tests/test_mutation_session_ledger.py", "tests/test_mutation_community_stability.py", "tests/test_best_effort_is_logged.py", "tests/test_community_stability_tool.py", "tests/test_community_stability.py", "tests/test_graph_diff.py", "tests/test_legend_tool.py", "tests/test_ledger_survives_snapshot.py", "tests/test_partition_match.py", "tests/test_receipt_across_graphs.py", "tests/test_session_ledger.py", "tests/test_stat_caveat_attachment.py", "tests/test_stats_integrity.py", "tests/test_group_c_tools.py", "tests/test_export_figure_tool.py"]
+also_copy = ["bipartite.py", "caveats.json", "community_stability.py", "edge_sensitivity.py", "figure.py", "gephi_mcp.py", "gephi_mcp_viewer", "graph_diff.py", "legend.py", "partition_match.py", "probe_verdicts.py", "pyproject.toml", "session_ledger.py", "stats_integrity.py", "text_network.py", "wsl_paths.py"]
