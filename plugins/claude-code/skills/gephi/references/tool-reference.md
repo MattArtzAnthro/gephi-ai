@@ -229,7 +229,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_query_edges
 - **Method**: GET `/graph/edges`
 - **Params**: `{limit?: int (100), offset?: int (0)}`
-- **Returns**: `{success, total, count, edges: [{source, target, weight, directed, label, r, g, b, attributes}]}`
+- **Returns**: `{success, total, count, edges: [{source, target, weight, directed, label, type, r, g, b, attributes}]}`. `type` is the edge's Gephi type (the one `gephi_add_edges`' `edge_type` sets), present only on typed edges and only from plugin 1.8.0.
 
 ## Graph Stats & Type
 

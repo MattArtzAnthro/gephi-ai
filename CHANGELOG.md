@@ -4,7 +4,7 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
-## MCP server 1.25.0 / workflow packages 1.24.0
+## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 
 ### Added
 - **`gephi_edge_sensitivity`: does a claim depend on how the ties were defined?** A finding rests
@@ -13,13 +13,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   ties dropped (given cuts, or the ties at the lowest weight and the ties below the median),
   uncertain ties dropped (`uncertain`, by named values or a threshold), and each edge type alone
   and removed (`type_column`: an edge column, the label, or `"type"` for Gephi's own edge type,
-  which the next plugin release sends; until then the tool says to update the plugin). Claims: a node in the top k on degree,
+  which plugin 1.8.0 sends; with an older plugin the tool says to update it). Claims: a node in the top k on degree,
   weighted degree or betweenness, one node above another, two nodes connected, a node holding the
   network together, two nodes in one Louvain group. It reports how many definitions the claim
   holds in and which ones it breaks under ("holds in 1 of 2 edge definitions; breaks with: weight
   >= 2"), and flags rows where the Louvain seeds disagreed. Read-only; nothing in Gephi changes.
-  It complements `gephi_community_stability` and `gephi_whatif`. Server only: it needs no plugin
-  update. The server now depends on `networkx`.
+  It complements `gephi_community_stability` and `gephi_whatif`. It works with plugin 1.7.0;
+  only `type_column: "type"` needs 1.8.0. The server now depends on `networkx`.
 - **The claim-verifier agent and the verify-claim workflow check the edge definition** when a
   graph has varying weights, a certainty column, or more than one kind of tie, and report the
   verdict with its dependence. `claim-verification.md` gains the section "Does it depend on how
@@ -27,6 +27,25 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - **The live workflow test checks the new tool against a real Gephi** (`edge_sensitivity_reads`):
   it reads every node and edge, measures degree as networkx does, and tries weight cuts exactly
   when the weights vary.
+- **The plugin's edge listing names each edge's Gephi type** (`type`, on typed edges only), so
+  `gephi_query_edges` and `gephi_edge_sensitivity` can read the type that `gephi_add_edges`'
+  `edge_type` sets.
+
+### Fixed
+- **An untyped directed edge no longer takes the first named edge type** (plugin). The plugin
+  stored untyped directed edges as type 1, the id Gephi gives the first named type, so after
+  `gephi_add_edges` with `edge_type` the untyped directed edges read back as that type, and adding
+  an untyped edge beside a typed one between the same pair was refused as a duplicate. Untyped
+  edges are now type 0 whatever their direction. In a project saved with an older plugin, an
+  untyped directed edge keeps the type it was stored under, so the listing shows it as type `1`
+  (or as the first named type, when one existed before it); add such edges again to clear it.
+- **Removing or reweighting an edge finds it whatever its type** (plugin). The lookup tried only
+  type ids 1 and 0, so an edge of the second named type and beyond could not be removed,
+  reweighted or focused on. The untyped edge between a pair is still the one it finds first.
+- **An undirected edge opposite a directed one of the same type is skipped, not fatal**
+  (plugin). Gephi refuses it; `gephi_add_edge` used to report Gephi's exception, and
+  `gephi_add_edges` stopped at that edge and dropped the rest of the batch. Both now treat it as
+  an existing edge: the single add says so, and the batch counts it as skipped and goes on.
 
 ## Java plugin 1.7.0 / MCP server 1.24.3 / workflow packages 1.23.3
 
