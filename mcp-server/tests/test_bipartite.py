@@ -168,3 +168,51 @@ def test_the_default_weighting_is_the_shared_count():
 def test_an_unknown_weighting_is_refused():
     with pytest.raises(ValueError, match="weighting"):
         project_bipartite(PEOPLE_EVENTS, "kind", keep="person", weighting="cosine")
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("keep", ["p", "e"])
+def test_every_weighting_matches_the_definition_taken_one_pair_at_a_time(seed, keep):
+    """A random two-mode graph with ties written twice, a tie inside a mode, a node with no mode
+    and a tie to a node the graph does not list. Every pair of kept nodes is checked against its
+    partners directly: which pairs are tied, their order, and each weight."""
+    import random
+    from itertools import combinations
+    rng = random.Random(seed)
+    people, events = [f"p{i:02d}" for i in range(30)], [f"e{i:02d}" for i in range(12)]
+    ties = [(rng.choice(people), rng.choice(events)) for _ in range(90)]
+    ties = [(b, a) if rng.random() < 0.3 else (a, b) for a, b in ties]
+    ties += [ties[0], ("p00", "p01"), ("p02", "stray"), ("nomode", "p03"), ("nomode", "e00")]
+    g = graph({**dict.fromkeys(people, "p"), **dict.fromkeys(events, "e"), "nomode": None}, ties)
+
+    mode = {n["key"]: n["attributes"]["kind"] for n in g["nodes"]}
+    kept = sorted(k for k, v in mode.items() if v == keep)
+    partners = {k: set() for k in kept}
+    for a, b in ties:
+        if mode.get(a) != mode.get(b):
+            for node, other in ((a, b), (b, a)):
+                if node in partners:
+                    partners[node].add(other)
+    attendees = {}
+    for mine in partners.values():
+        for other in mine:
+            attendees[other] = attendees.get(other, 0) + 1
+    expected = {"shared": [], "jaccard": [], "newman": []}
+    for a, b in combinations(kept, 2):
+        common = partners[a] & partners[b]
+        if common:
+            expected["shared"].append((a, b, len(common)))
+            expected["jaccard"].append((a, b, len(common) / len(partners[a] | partners[b])))
+            expected["newman"].append((a, b, sum(1 / (attendees[p] - 1) for p in sorted(common))))
+    assert expected["shared"]
+
+    for weighting in ("shared", "jaccard"):
+        projected = project_bipartite(g, "kind", keep=keep, weighting=weighting)
+        assert [(e["source"], e["target"], e["weight"]) for e in projected["edges"]] == expected[weighting]
+        assert projected["nodes"] == kept and projected["within_mode_edges"] == 1
+    assert all(type(e["weight"]) is int for e in project_bipartite(g, "kind", keep=keep)["edges"])
+    newman = project_bipartite(g, "kind", keep=keep, weighting="newman")["edges"]
+    assert [(e["source"], e["target"]) for e in newman] == [(a, b) for a, b, _ in expected["newman"]]
+    # A sum of fractions, so equal to the last few bits whatever order the terms are added in.
+    assert [e["weight"] for e in newman] == pytest.approx([w for _, _, w in expected["newman"]],
+                                                          rel=1e-12, abs=0)

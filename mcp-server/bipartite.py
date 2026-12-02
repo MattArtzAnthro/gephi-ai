@@ -92,22 +92,25 @@ def project_bipartite(graph: Graph, column: str, keep: str,
             if node in partners:
                 partners[node].add(other)
 
-    attendees: dict[str, int] = {}
-    for mine in partners.values():
-        for other in mine:
-            attendees[other] = attendees.get(other, 0) + 1
+    # Each partner's kept nodes, in order. Only two nodes under one partner can be tied, so the
+    # pairs are counted partner by partner; comparing every pair of kept nodes took time with
+    # the square of the mode's size however few of them shared anything.
+    attendees: dict[str, list[str]] = {}
+    for node in sorted(partners):
+        for other in partners[node]:
+            attendees.setdefault(other, []).append(node)
+
+    shared: dict[tuple[str, str], float] = {}
+    for partner in sorted(attendees):
+        present = attendees[partner]
+        gain = 1 / (len(present) - 1) if weighting == "newman" and len(present) > 1 else 1
+        for pair in combinations(present, 2):
+            shared[pair] = shared.get(pair, 0) + gain
 
     edges = []
-    for a, b in combinations(sorted(kept), 2):
-        common = partners[a] & partners[b]
-        if not common:
-            continue
+    for (a, b), weight in sorted(shared.items()):
         if weighting == "jaccard":
-            weight: float = len(common) / len(partners[a] | partners[b])
-        elif weighting == "newman":
-            weight = sum(1 / (attendees[p] - 1) for p in common)
-        else:
-            weight = len(common)
+            weight = weight / (len(partners[a]) + len(partners[b]) - weight)
         edges.append({"source": a, "target": b, "weight": weight})
 
     result: dict[str, Any] = {
