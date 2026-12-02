@@ -274,4 +274,39 @@ class ApiWorkspaceTest extends ApiTestBase {
 
         assertTrue(error.startsWith("Failed to open project: "), error);
     }
+
+    @Test
+    void fileThatIsNotAProjectLeavesTheOpenProjectAsItWas(@TempDir Path dir) throws Exception {
+        Path notAProject = Files.writeString(dir.resolve("notes.gephi"), "these are not the bytes of a project");
+
+        String error = refused(post("/project/open", "{'file': " + quoted(notAProject) + "}"));
+
+        assertTrue(error.contains("is not a Gephi project file"), error);
+        assertTrue(projects().hasCurrentProject(), "the project that was open is still open");
+        assertEquals(5, graph().getNodeCount());
+        assertEquals(4, graph().getEdgeCount());
+    }
+
+    @Test
+    void archiveWithoutAProjectInsideLeavesTheOpenProjectAsItWas(@TempDir Path dir) throws Exception {
+        Path archive = dir.resolve("other.gephi");
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("readme.txt"));
+            zip.write("an archive, but no project".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        String error = refused(post("/project/open", "{'file': " + quoted(archive) + "}"));
+
+        assertTrue(error.contains("is not a Gephi project file"), error);
+        assertEquals(5, graph().getNodeCount());
+    }
+
+    @Test
+    void folderGivenAsAProjectLeavesTheOpenProjectAsItWas(@TempDir Path dir) throws Exception {
+        String error = refused(post("/project/open", "{'file': " + quoted(dir) + "}"));
+
+        assertTrue(error.contains("is not a Gephi project file"), error);
+        assertEquals(5, graph().getNodeCount());
+    }
 }

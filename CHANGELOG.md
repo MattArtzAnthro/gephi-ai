@@ -115,6 +115,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   number of block iterations, and the result carries an `embedding_note` that names the piece
   and how far from an eigenvector it stopped. None of the shapes tried at 50,000 nodes needs
   it.
+- **`gephi_open_project` keeps the open project when the file is not one.** Given a file that is
+  not a Gephi project, the tool closed the project that was open and then failed, so the work in
+  it was gone from the session. The file is now checked before anything is closed, and the reply
+  says it is not a Gephi project file. (Gephi plugin)
 
 - `gephi_health_check` no longer reports an update for a version it cannot read. A plugin or
   server version with no number in it (a development build, say) compared as older than every

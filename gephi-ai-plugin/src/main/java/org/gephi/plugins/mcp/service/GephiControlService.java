@@ -527,6 +527,12 @@ public class GephiControlService {
         if (!file.exists()) {
             return error("File not found: " + filePath);
         }
+        // Checked before anything is closed: a file Gephi cannot open must not cost the
+        // project that is open now.
+        String problem = projectFileProblem(file);
+        if (problem != null) {
+            return error("Failed to open project: " + filePath + " is not a Gephi project file (" + problem + ")");
+        }
         try {
             ProjectController pc = getProjectController();
             // Close any open project FIRST. Opening a .gephi on top of an existing
@@ -566,6 +572,24 @@ public class GephiControlService {
             }
             return r;
         });
+    }
+
+    /**
+     * Why Gephi could not open this file as a project, or null when it has the shape of one: a
+     * zip archive holding the project description Gephi's loader looks for.
+     */
+    static String projectFileProblem(File file) {
+        if (!file.isFile()) {
+            return "it is not a file";
+        }
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
+            if (zip.getEntry("Project_xml") == null && zip.getEntry("Project") == null) {
+                return "the archive holds no project";
+            }
+            return null;
+        } catch (java.io.IOException e) {
+            return "it is not a project archive";
+        }
     }
 
     /**
