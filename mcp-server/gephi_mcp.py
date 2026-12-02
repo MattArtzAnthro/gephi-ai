@@ -271,7 +271,8 @@ _READ_ONLY = {
     "gephi_list_filters", "gephi_get_timeline", "gephi_column_value_frequencies",
     "gephi_detect_duplicates", "gephi_get_preview_settings", "gephi_get_perspective",
     "gephi_get_selection", "gephi_view_graph", "gephi_whatif", "gephi_compare_nodes",
-    "gephi_compare_partitions", "gephi_edge_sensitivity",
+    "gephi_compare_partitions", "gephi_edge_sensitivity", "gephi_group_mixing",
+    "gephi_compare_to_random",
 }
 _DESTRUCTIVE = {
     "gephi_create_project", "gephi_open_project", "gephi_delete_workspace",

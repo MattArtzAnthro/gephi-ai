@@ -257,3 +257,11 @@ def test_r5_5_both_tool_references_document_each_tool_and_parameter(package, too
     params = next(line for line in section.splitlines() if line.startswith("- **Params**"))
     for name in inspect.signature(getattr(gephi_mcp, tool)).parameters:
         assert re.search(rf"\b{name}\??:", params), f"{name} missing from {package}'s Params"
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_r4_1_both_tools_are_listed_as_read_only(tool):
+    listed = {t.name: t for t in gephi_mcp.mcp._tool_manager.list_tools()}
+    assert listed[tool].annotations.read_only_hint is True
+    assert listed[tool].annotations.destructive_hint is False
+    assert not gephi_mcp._runs_alone(tool)
