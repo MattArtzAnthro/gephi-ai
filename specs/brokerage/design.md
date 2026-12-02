@@ -19,9 +19,12 @@ share, so a partial read is refused in one place [R3.4]. `gephi_edge_sensitivity
 measures as metrics, so a broker claim can be tested across tie definitions [R4.1-R4.3].
 
 Key decisions:
-- **networkx is the reference for structural holes.** `constraint` and `effective_size` are
-  called directly, not reimplemented, so R1.1 to R1.3 hold by construction and the tests guard
-  the graph that is passed in (repeated ties merged, self-loops dropped, weights carried).
+- **networkx is the reference for structural holes.** `constraint` is called directly.
+  Effective size is networkx's `effective_size` computed on sparse matrices throughout: networkx
+  fills a table of every pair of nodes, which at 50,000 nodes is 20 GB. The tests hold both
+  measures to networkx within 1e-9 on random graphs, directed and undirected, weighted and
+  unweighted, with isolates [R1.1 to R1.3], and guard the graph that is passed in (repeated ties
+  merged, self-loops dropped, weights carried).
 - **Repeated ties merge, weights add.** Gephi can hold several edges between one pair; constraint
   is defined on one tie per pair, so repeated ties become one tie whose weight is their sum, the
   way Gephi merges them on import. Self-loops are dropped. Both are counted and reported.

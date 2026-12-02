@@ -104,6 +104,55 @@ def test_r1_4_a_node_with_no_ties_has_undefined_measures_not_zero():
     assert holes["b"]["constraint"] is not None
 
 
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_both_measures_match_networkx_on_random_graphs_with_isolates(directed, weighted):
+    import math
+
+    for seed in range(8):
+        rnd = random.Random(100 + seed)
+        n = rnd.choice([12, 40, 90])
+        pairs = random_pairs(n, rnd.choice([n, 2 * n, 4 * n]), seed=200 + seed, directed=directed)
+        weights = [rnd.choice([0.0, 0.5, 1.0, 2.0, 7.0]) for _ in pairs]
+        nodes =[f"n{i}" for i in range(n)] + ["alone", "apart"]
+        g = build(pairs, nodes=nodes, directed=directed, weights=weights)
+        weight = "weight" if weighted else None
+        constraint = nx.constraint(g, weight=weight)
+        size = nx.effective_size(g, weight=weight)
+        holes = brokerage.holes(g, weighted=weighted)
+        assert list(holes) == list(g)
+        for node in g:
+            for name, expected in (("constraint", constraint[node]),
+                                   ("effective_size", size[node])):
+                if math.isnan(expected):
+                    assert holes[node][name] is None, (seed, node, name)
+                else:
+                    assert holes[node][name] == pytest.approx(expected, abs=1e-9), (seed, node)
+        assert holes["alone"] == {"constraint": None, "effective_size": None}
+
+
+#: Where each measure is computed, for a test that must see it not called.
+COMPUTED_BY = {"constraint": (nx, "constraint"), "effective_size": (brokerage, "_effective_size")}
+
+
+@pytest.mark.parametrize("measure, other", [("constraint", "effective_size"),
+                                            ("effective_size", "constraint")])
+def test_one_measure_asked_for_is_the_same_value_and_the_other_is_not_computed(
+        monkeypatch, measure, other):
+    g = build(random_pairs(40, 120, seed=6), nodes=[f"n{i}" for i in range(41)])
+    both = brokerage.holes(g, weighted=True)
+
+    def not_wanted(*args, **kwargs):
+        raise AssertionError(f"{other} was computed")
+
+    monkeypatch.setattr(*COMPUTED_BY[other], not_wanted)
+    with pytest.raises(AssertionError, match=f"{other} was computed"):
+        brokerage.holes(g, weighted=True)
+    one = brokerage.holes(g, weighted=True, measures=(measure,))
+    assert one == {n: {measure: row[measure]} for n, row in both.items()}
+    assert one["n40"] == {measure: None}
+
+
 def test_r1_5_lowest_constraint_comes_first_up_to_top():
     pairs = random_pairs(40, 100, seed=5)
     holes = brokerage.holes(build(pairs, nodes=[f"n{i}" for i in range(41)]), weighted=False)

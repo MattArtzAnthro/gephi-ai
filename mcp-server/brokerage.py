@@ -13,6 +13,8 @@ import math
 from typing import Any
 
 import networkx as nx
+import numpy as np
+from scipy import sparse
 
 #: Rows listed per ranking unless the caller asks for another number.
 TOP = 10
@@ -49,14 +51,48 @@ def _defined(value: float) -> float | None:
     return None if value is None or math.isnan(value) else float(value)
 
 
-def holes(g: nx.Graph, *, weighted: bool) -> dict[str, dict[str, float | None]]:
-    """Each node's Burt constraint and effective size, from networkx; None for a node with no
-    ties, where both are undefined (never 0)."""
+HOLE_MEASURES = ("constraint", "effective_size")
+
+
+def holes(g: nx.Graph, *, weighted: bool, measures: tuple[str, ...] = HOLE_MEASURES
+          ) -> dict[str, dict[str, float | None]]:
+    """Each node's Burt constraint and effective size, as networkx computes them; None for a
+    node with no ties, where both are undefined (never 0). `measures` names the ones wanted, for
+    a caller that needs one of them and not the cost of both."""
     weight = "weight" if weighted else None
-    constraint = nx.constraint(g, weight=weight)
-    size = nx.effective_size(g, weight=weight)
-    return {n: {"constraint": _defined(constraint[n]), "effective_size": _defined(size[n])}
-            for n in g}
+    compute = {"constraint": nx.constraint, "effective_size": _effective_size}
+    found = {name: compute[name](g, weight=weight) for name in measures}
+    return {n: {name: _defined(found[name][n]) for name in measures} for n in g}
+
+
+def _effective_size(g: nx.Graph, weight: str | None) -> dict[str, float]:
+    """What nx.effective_size(g, weight=weight) gives for every node, without its table of every
+    pair of nodes.
+
+    On mutual weights (a tie's weight plus its reverse's): a node's contacts, less each
+    contact's redundancy, the sum over third parties of the node's share of weight on the third
+    party times the contact's weight on it over the third party's largest weight, which is how
+    networkx scales it when it measures every node. networkx fills a nodes-by-nodes table with
+    that sum and reads the contacts' cells; here only the contacts' cells are kept, so memory
+    grows with the ties and not with the square of the nodes.
+    """
+    mutual = nx.adjacency_matrix(g, weight=weight)
+    mutual = (mutual + mutual.T).tocsr().astype(float)
+    total = mutual.sum(axis=1)
+    largest = mutual.max(axis=1).toarray().ravel()
+    by_total = sparse.diags_array(_inverse(total)) @ mutual
+    by_largest = mutual @ sparse.diags_array(_inverse(largest))
+    contact = by_total > 0
+    redundancy = (by_total @ by_largest.T).multiply(contact).sum(axis=1)
+    size = contact.sum(axis=1) - redundancy
+    # No measure for a node with no ties but to itself, as in networkx.
+    size[total - mutual.diagonal() == 0] = np.nan
+    return dict(zip(g, size.tolist(), strict=True))
+
+
+def _inverse(x: np.ndarray) -> np.ndarray:
+    """1 / x, and 0 where x is 0 (a node with no ties has no weights to divide)."""
+    return np.divide(1.0, x, out=np.zeros(len(x)), where=x != 0)
 
 
 def lowest_constraint(values: dict[str, dict[str, float | None]], top: int

@@ -35,6 +35,7 @@ import math
 import numbers
 from collections import Counter
 from collections.abc import Callable
+from functools import cached_property
 from typing import Any
 
 import networkx as nx
@@ -319,6 +320,41 @@ def _graphs(node_ids: list[str], edges: list[Edge], keep: frozenset[int], direct
     return multi, _collapse(multi, nx.DiGraph() if directed else nx.Graph())
 
 
+class _Graphs:
+    """The graphs one edge definition is measured on, each built when a measure first asks for
+    it: on a large graph, building one costs as much as measuring it."""
+
+    def __init__(self, node_ids: list[str], edges: list[Edge], keep: frozenset[int],
+                 directed: bool) -> None:
+        self.directed = directed
+        self._args = (node_ids, edges, keep, directed)
+
+    @cached_property
+    def _weighted(self) -> tuple[nx.MultiGraph, nx.Graph]:
+        return _graphs(*self._args)
+
+    @property
+    def multi(self) -> nx.MultiGraph:
+        """Every kept tie, repeats and self-loops included."""
+        return self._weighted[0]
+
+    @property
+    def simple(self) -> nx.Graph:
+        """One weighted tie per pair."""
+        return self._weighted[1]
+
+    @cached_property
+    def plain(self) -> nx.Graph:
+        """One tie per pair, without weights or self-loops: what constraint, effective size and
+        the brokerage roles are measured on."""
+        node_ids, edges, keep, directed = self._args
+        plain = nx.DiGraph() if directed else nx.Graph()
+        plain.add_nodes_from(node_ids)
+        pairs = ((str(edges[i]["source"]), str(edges[i]["target"])) for i in sorted(keep))
+        plain.add_edges_from((s, t) for s, t in pairs if s != t)
+        return plain
+
+
 def _collapse(multi: nx.MultiGraph, simple: nx.Graph) -> nx.Graph:
     """One edge per pair, weights added: parallel ties, and on an undirected target both
     directions of a two-way tie, count once with their combined weight."""
@@ -331,19 +367,18 @@ def _collapse(multi: nx.MultiGraph, simple: nx.Graph) -> nx.Graph:
     return simple
 
 
-def _metric(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph,
-            groups: dict[str, Any]) -> dict[str, float | None]:
+def _metric(claim: dict[str, Any], graphs: _Graphs, groups: dict[str, Any]
+            ) -> dict[str, float | None]:
     name = claim["metric"]
     if name == "degree":
-        return dict(multi.degree())
+        return dict(graphs.multi.degree())
     if name == "weighted_degree":
-        return dict(multi.degree(weight="weight"))
+        return dict(graphs.multi.degree(weight="weight"))
     if name == "betweenness":
-        return nx.betweenness_centrality(simple, normalized=False)
-    plain = simple.copy()
-    plain.remove_edges_from(list(nx.selfloop_edges(plain)))
+        return nx.betweenness_centrality(graphs.simple, normalized=False)
+    plain = graphs.plain
     if name in ("effective_size", "constraint"):
-        holes = brokerage.holes(plain, weighted=False)
+        holes = brokerage.holes(plain, weighted=False, measures=(name,))
         return {n: v[name] for n, v in holes.items()}
     try:
         counts = brokerage.roles(plain, groups, column=f"column {claim['group_column']}")["counts"]
@@ -359,11 +394,10 @@ def _rank_key(metric: str, value: float | None) -> float:
     return -value if metric in LOWER_IS_HIGHER else value
 
 
-def _measure(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph,
-             groups: dict[str, Any]) -> dict[str, Any]:
+def _measure(claim: dict[str, Any], graphs: _Graphs, groups: dict[str, Any]) -> dict[str, Any]:
     kind = claim["kind"]
     if kind == "top_rank":
-        values = _metric(claim, multi, simple, groups)
+        values = _metric(claim, graphs, groups)
         mine = values[claim["node"]]
         if mine is None:
             # No value (no ties, or no group): the node is not ranked, so it is in no top k.
@@ -377,18 +411,18 @@ def _measure(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph,
         return {"holds": at_or_above <= claim["top"], "value": mine, "rank": rank,
                 "tied_with": at_or_above - rank}
     if kind == "higher":
-        values = _metric(claim, multi, simple, groups)
+        values = _metric(claim, graphs, groups)
         a, b = values[claim["a"]], values[claim["b"]]
         holds = a is not None and _above(_rank_key(claim["metric"], a),
                                          _rank_key(claim["metric"], b))
         return {"holds": holds, "values": {claim["a"]: a, claim["b"]: b}}
-    undirected = _collapse(multi, nx.Graph()) if simple.is_directed() else simple
+    undirected = _collapse(graphs.multi, nx.Graph()) if graphs.directed else graphs.simple
     if kind == "connected":
         return {"holds": nx.has_path(undirected, claim["a"], claim["b"])}
     if kind == "cut_node":
         node = claim["node"]
         return {"holds": node in set(nx.articulation_points(undirected)),
-                "degree": multi.degree(node)}
+                "degree": graphs.multi.degree(node)}
     seeds = claim["seeds"]
     together = 0
     for seed in range(seeds):
@@ -463,10 +497,10 @@ def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[st
     for name, family, keep, extra in _definitions(
             edges, drop_weight_below=drop_weight_below, uncertain=uncertain,
             type_column=type_column, max_types=max_types, notes=notes):
-        multi, simple = _graphs(node_ids, edges, keep, directed)
+        graphs = _Graphs(node_ids, edges, keep, directed)
         variants.append({"name": name, "family": family, "edges_kept": len(keep),
                          "edges_dropped": len(edges) - len(keep), **extra,
-                         **_measure(checked, multi, simple, groups or {})})
+                         **_measure(checked, graphs, groups or {})})
     return {"claim": checked,
             "graph": {"nodes": len(node_ids), "edges": len(edges), "directed": directed},
             "variants": variants, "summary": _summary(variants), "notes": notes}

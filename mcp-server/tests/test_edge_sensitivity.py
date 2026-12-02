@@ -785,6 +785,26 @@ def test_r4_2_a_constraint_claim_ranks_lowest_first():
     assert by["weight >= 2"]["rank"] is None and by["weight >= 2"]["holds"] is False
 
 
+@pytest.mark.parametrize("metric, other", [("constraint", "effective_size"),
+                                           ("effective_size", "constraint")])
+def test_a_claim_on_one_hole_measure_does_not_compute_the_other(monkeypatch, metric, other):
+    import networkx as nx
+
+    import brokerage
+    computed_by = {"constraint": (nx, "constraint"),
+                   "effective_size": (brokerage, "_effective_size")}
+    claim = {"kind": "higher", "metric": metric, "a": "c", "b": "a"}
+    expected = run(NODES, BROKERED, claim, directed=False, drop_weight_below=[2.0])
+
+    def not_wanted(*args, **kwargs):
+        raise AssertionError(f"{other} was computed, once per edge definition")
+
+    monkeypatch.setattr(*computed_by[other], not_wanted)
+    with pytest.raises(AssertionError, match=f"{other} was computed"):
+        run(NODES, BROKERED, {**claim, "metric": other}, directed=False)
+    assert run(NODES, BROKERED, claim, directed=False, drop_weight_below=[2.0]) == expected
+
+
 def test_r4_2_higher_on_constraint_means_lower_constraint():
     def holds(a, b):
         return run(NODES, BROKERED, {"kind": "higher", "metric": "constraint", "a": a, "b": b},
