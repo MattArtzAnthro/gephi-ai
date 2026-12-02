@@ -493,3 +493,75 @@ def test_context_snippets_prioritize_document_with_highest_count():
     dog_entry = next(c for c in graph["stats"]["self_referential_candidates"] if c["word"] == "dog")
     assert "sole topic" in dog_entry["context"][0]
     assert "6x in this document" in dog_entry["context"][0]  # 5 "dog" + 1 "dogs" (word-prefix match)
+
+
+# ── The faster paths give what the plain ones gave ────────────────────────────
+
+def pattern_counts(word, docs):
+    """What _context_snippets counted before it had an index: the pattern, on every document."""
+    import re
+    pattern = re.compile(rf"\b{re.escape(word)}\w*\b", re.IGNORECASE)
+    return [len(pattern.findall(doc)) for doc in docs]
+
+
+def test_the_snippet_index_counts_what_the_pattern_counts():
+    """Snippet counts come from one reading of the corpus, not one search of it per word. On
+    documents of ordinary words, odd spellings and every separator, the index must give the
+    pattern's count for every word it answers for, and the snippets must come out the same."""
+    import random
+    rnd = random.Random(7)
+    pieces = ["in", "In", "IN", "ink", "kin", "Kin", "skin", "is", "tie", "ties", "tied", "strong",
+              "well-being", "don't", "machine_learning", "in2", "2in", "é", "éin", "naïve",
+              "İn", "ın", "ſtrong", "Kin", "tie.", "s"]
+    gaps = [" ", " ", " ", ", ", ".\n", "-", "'", "_", "/", ""]
+    words = ["in", "kin", "is", "s", "i", "k", "tie", "strong", "machine_learning", "in2", "st",
+             "well-being", "don't", "é", "naïve", "absent"]
+    from_index = from_pattern = found = 0
+    for _ in range(40):
+        docs = ["".join(rnd.choice(pieces) + rnd.choice(gaps) for _ in range(rnd.randrange(60)))
+                for _ in range(rnd.randrange(1, 6))]
+        index = text_network._Occurrences(docs)
+        for word in words:
+            expected = pattern_counts(word, docs)
+            counts = index.counts(word)
+            if counts is None:
+                from_pattern += 1
+                assert not word.isascii() or "-" in word or "'" in word
+            else:
+                from_index += 1
+                assert counts == expected, (word, docs)
+                found += any(expected)
+            assert text_network._context_snippets(word, docs, 3, occurrences=index) == \
+                text_network._context_snippets(word, docs, 3)
+    assert from_index == 40 * 12 and from_pattern == 40 * 4
+    assert found > 200   # most comparisons are of real counts, not of zeros
+
+
+def test_letters_outside_ascii_that_match_an_ascii_letter_are_counted():
+    """Ignoring case, the pattern takes the dotted capital I and the dotless i for i, the long
+    s for s and the Kelvin sign for k. The index must count those spellings too."""
+    docs = ["İn ın IN in ſin KIN", "ſtrong ties, Strong tie", "nothing here"]
+    index = text_network._Occurrences(docs)
+    assert index.counts("in") == pattern_counts("in", docs) == [4, 0, 0]
+    assert index.counts("kin") == pattern_counts("kin", docs) == [1, 0, 0]
+    assert index.counts("strong") == pattern_counts("strong", docs) == [0, 2, 0]
+    assert index.counts("s") == pattern_counts("s", docs) == [1, 2, 0]
+
+
+def test_a_word_with_a_hyphen_or_apostrophe_is_still_counted_by_the_pattern():
+    docs = ["well-being matters; well-beings do not", "don't, don'ts"]
+    index = text_network._Occurrences(docs)
+    assert index.counts("well-being") is None and index.counts("don't") is None
+    assert text_network._context_snippets("well-being", docs, 2, occurrences=index) == [
+        "[2x in this document] well-being matters; well-beings do not"]
+
+
+def test_snippets_in_a_graph_are_the_ones_the_pattern_finds():
+    docs = ["a dog barked once", "Dogs! dog dog DOG dog is the topic here, dogged and doglike",
+            "another dog appeared briefly", "cat sleeps"]
+    graph = text_network.build_cooccurrence_graph(
+        docs, window_size=2, self_referential_threshold=0.5, context_snippets=3)
+    for entry in graph["stats"]["self_referential_candidates"]:
+        assert entry["context"] == text_network._context_snippets(entry["word"], docs, 3)
+    dog = next(c for c in graph["stats"]["self_referential_candidates"] if c["word"] == "dog")
+    assert dog["context"][0].startswith("[7x in this document] Dogs! dog dog")

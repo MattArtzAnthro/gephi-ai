@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_left
 from collections import Counter
 from typing import Any
 
@@ -263,8 +264,48 @@ def _merge_phrases(
     return merged
 
 
+_RUN_RE = re.compile(r"\w+")
+
+
+class _Occurrences:
+    """How often a word starts a run of word characters, in each document.
+
+    _context_snippets counts the matches of `\\bword\\w*\\b`, ignoring case, in every document
+    for every word it is asked about: one pass over the whole corpus per word. For a word made
+    of word characters only, a match can start nowhere but at the start of a run of word
+    characters and always takes the whole run, so the count is the number of runs that start
+    with the word. The runs are read once here, and each word is then looked up among the
+    corpus's distinct spellings.
+    """
+
+    def __init__(self, documents: list[str]) -> None:
+        self._runs = [Counter(_RUN_RE.findall(doc)) for doc in documents]
+        spellings = set().union(*self._runs)
+        # Among ASCII spellings, ignoring case is comparing lowercase; sorted, the ones that
+        # start with a word sit together.
+        self._plain = sorted((run.lower(), run) for run in spellings if run.isascii())
+        self._other = [run for run in spellings if not run.isascii()]
+
+    def counts(self, word: str) -> list[int] | None:
+        """The count for each document, or None for a word this index cannot answer for."""
+        if not (word.isascii() and _RUN_RE.fullmatch(word)):
+            return None
+        lowered = word.lower()
+        starting = []
+        for i in range(bisect_left(self._plain, (lowered, "")), len(self._plain)):
+            if not self._plain[i][0].startswith(lowered):
+                break
+            starting.append(self._plain[i][1])
+        # A few letters outside ASCII match an ASCII letter when case is ignored (the long s,
+        # the dotless i, the Kelvin sign), so those spellings are put to the pattern itself.
+        prefix = re.compile(re.escape(word), re.IGNORECASE)
+        starting += [run for run in self._other if prefix.match(run)]
+        return [sum(runs[run] for run in starting if run in runs) for runs in self._runs]
+
+
 def _context_snippets(
-    word: str, documents: list[str], max_snippets: int = 2, radius_chars: int = 60
+    word: str, documents: list[str], max_snippets: int = 2, radius_chars: int = 60,
+    occurrences: _Occurrences | None = None,
 ) -> list[str]:
     """Grab short excerpts of surrounding original text around a word.
 
@@ -289,10 +330,10 @@ def _context_snippets(
     shown that concentration immediately instead of missing it by chance.
     """
     pattern = re.compile(rf"\b{re.escape(word)}\w*\b", re.IGNORECASE)
-    counted = sorted(
-        ((len(pattern.findall(doc)), doc) for doc in documents),
-        key=lambda item: -item[0],
-    )
+    counts = occurrences.counts(word) if occurrences is not None else None
+    if counts is None:
+        counts = [len(pattern.findall(doc)) for doc in documents]
+    counted = sorted(zip(counts, documents, strict=True), key=lambda item: -item[0])
     snippets: list[str] = []
     for count, doc in counted:
         if count == 0 or len(snippets) >= max_snippets:
@@ -531,6 +572,7 @@ def build_cooccurrence_graph(
     # rarer, more topical words outranked it in absolute count that one time,
     # even though almost nothing in the corpus is more universal than it).
     self_referential_candidates: list[dict[str, Any]] = []
+    occurrences: _Occurrences | None = None
     if documents:
         for word, count in frequency.items():
             ratio = document_frequency[word] / len(documents)
@@ -541,7 +583,9 @@ def build_cooccurrence_graph(
                     "peak_document_count": peak_document_count.get(word, 0),
                 }
                 if context_snippets > 0:
-                    candidate["context"] = _context_snippets(word, documents, context_snippets)
+                    occurrences = occurrences or _Occurrences(documents)
+                    candidate["context"] = _context_snippets(
+                        word, documents, context_snippets, occurrences=occurrences)
                 self_referential_candidates.append(candidate)
         self_referential_candidates.sort(key=lambda c: -c["document_ratio"])
 

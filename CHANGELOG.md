@@ -94,6 +94,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
     `gephi_compare_to_random`, which finds networkx's groups for each seed. A degree or weighted
     degree claim on 20,000 nodes and 100,000 ties takes 2.3 s where it took 4.0 s (42% less): the
     graph of merged ties is built only for a claim that reads it.
+  - `gephi_text_to_network` with `context_snippets`: the excerpts for 60 flagged words in a corpus
+    of 400 documents and a million words take 0.3 s where they took 7.1 s. The corpus is read once
+    for all the words, where it was searched once for each. End to end, a corpus of 300 documents
+    and 240,000 words takes 9.1 s where it took 10.8 s (16% less); the rest is NLTK's tagger.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 
