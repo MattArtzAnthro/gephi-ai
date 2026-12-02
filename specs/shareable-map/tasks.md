@@ -2,15 +2,15 @@
 
 ## Progress Summary
 - **Total Tasks**: 6
-- **Completed**: 0
-- **Remaining**: 6
-- **Progress**: 0%
+- **Completed**: 1
+- **Remaining**: 5
+- **Progress**: 17%
 
 ---
 
 ## Completed Tasks ✔
 
-_No tasks completed yet. Tasks will be moved here as they are implemented._
+_Completed tasks are ticked in place below._
 
 ---
 
@@ -18,7 +18,7 @@ _No tasks completed yet. Tasks will be moved here as they are implemented._
 
 ### Phase 1: What goes into the file
 
-- [ ] 1. `web_map.select`: the payload and the column choice
+- [x] 1. `web_map.select`: the payload and the column choice
   - Test first: tests/test_web_map.py::test_r3_3_unchosen_values_and_ids_never_reach_the_payload (fails: no module yet)
   - Sequential node keys, labels or "Node n" when anonymous, only the included columns, edges with weight and colour only
   - Refuse an empty graph, a graph laid out at one point, and unknown columns (listing the existing ones)
