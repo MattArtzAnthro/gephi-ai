@@ -40,6 +40,13 @@ before choosing the method.
      ranking rule. Gephi's eigenvector centrality can rank nodes differently from
      a standard calculation, so never rest a verdict on it alone; compare it with
      PageRank;
+   - brokerage, such as "she is a broker" or "he links the teams": call
+     `gephi_brokerage` without `write_columns`. Betweenness alone does not show
+     brokerage: it counts shortest paths, not whether the node's contacts are
+     otherwise unconnected (low constraint, high effective size) or which groups
+     it joins (the Gould-Fernandez roles, with `group_column`). Rank on
+     constraint lowest first; for "links the groups", read the liaison,
+     representative and gatekeeper counts;
    - grouping, such as "these accounts form a tight cluster": compute
      modularity, then `gephi_community_stability`; a group that does not stay
      together across runs is not a tight cluster. For "the network is clustered"
@@ -65,7 +72,9 @@ before choosing the method.
    and report the verdict with its dependence ("holds in 4 of 5 edge
    definitions; breaks when ties below weight 2 are dropped"). A claim that holds
    on the full graph but breaks in most definitions is weaker than its verdict
-   alone suggests: say so.
+   alone suggests: say so. A broker claim passes `"metric": "constraint"` (ranked
+   lowest first), `"effective_size"`, or `"brokerage"` with `role` and
+   `group_column`.
 
 ## Guardrails
 

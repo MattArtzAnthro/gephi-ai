@@ -19,6 +19,7 @@ number.** Do not narrate a verdict before the measurement has run.
 | "X is more [central / connected / important] than Y" | `gephi_compare_nodes(x, y, metric)` after computing that statistic | which node's value is higher, and by how much |
 | "these two groups barely interact" / "A and B are separate worlds" | `gephi_visual_qa` with `partition_column` set to the grouping | within-group edge share against the random baseline (strong, weak, or none) |
 | "she is the key connector / bridge" | compute betweenness (`gephi_compute_betweenness`), then rank | where the named node sits in the betweenness ranking |
+| "she is a broker" / "he links the teams" / "she spans structural holes" | `gephi_brokerage(group_column?)` | the node's constraint (lowest first) and effective size; with a group column, its count in each Gould-Fernandez role (liaison, representative, gatekeeper, itinerant, coordinator) |
 | "he is the most important / active" | compute degree or the relevant centrality, then rank | the node's rank on that metric |
 | "the group survives losing him" / "removing X fragments everything" | `gephi_whatif` removing X, and separately the next comparable node (see removal tests below) | change in components, giant-component share, average path length |
 | "A can only reach B through C" / "C is the link between them" | `gephi_find_shortest_path(a, b)`, then `gephi_whatif` removing C | `equally_short_paths` (above 1: other routes of the same length exist) and whether a path survives without C |
@@ -51,6 +52,14 @@ one the claim actually means, and say which you used:
   high-degree but low-betweenness (popular within one cluster, bridging
   nothing) or the reverse (few ties, but the only link between two halves).
   Conflating them is the most common way a centrality claim gets mis-verified.
+- **"a broker / spans structural holes / links the groups"**: constraint and
+  effective size (`gephi_brokerage`), and for links between groups the
+  Gould-Fernandez roles with the group column. Betweenness alone is not
+  evidence that a node brokers between groups: a node can sit on many shortest
+  paths inside one group, and a node whose contacts are tied to one another
+  spans no hole however central it is. Low constraint means the node's
+  contacts are not tied to each other; the liaison, representative and
+  gatekeeper counts say which groups its open paths join.
 - **"influential / well-connected to the well-connected"**: PageRank, checked
   against eigenvector centrality. Do not rank on eigenvector centrality alone
   (see statistics-guide.md).
@@ -103,6 +112,7 @@ kind of tie, run `gephi_edge_sensitivity` on the claim before reporting it:
 |---|---|
 | "X is the key connector" | `{"kind": "top_rank", "metric": "betweenness", "node": X, "top": 3}` (or `"cut_node"` when the claim is that X holds the network together) |
 | "X is more connected than Y" | `{"kind": "higher", "metric": "degree", "a": X, "b": Y}` |
+| "X is the broker between the teams" | `{"kind": "top_rank", "metric": "brokerage", "role": "liaison", "group_column": "team", "node": X, "top": 3}` (or `"metric": "constraint"`, ranked lowest first, for "X spans structural holes") |
 | "A and B are linked at all" | `{"kind": "connected", "a": A, "b": B}` |
 | "A and B belong to one cluster" | `{"kind": "same_group", "a": A, "b": B}` |
 

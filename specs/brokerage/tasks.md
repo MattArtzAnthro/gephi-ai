@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 4
-- **Remaining**: 1
-- **Progress**: 80%
+- **Completed**: 5
+- **Remaining**: 0
+- **Progress**: 100%
 
 ---
 
@@ -40,7 +40,7 @@ _Completed tasks are ticked in place below._
   - effective_size and constraint metrics, role claims with a group column, the group column in the tool's read
   - Requirements: [R4.1], [R4.2], [R4.3]
 
-- [ ] 5. The claim-verifier and the docs
+- [x] 5. The claim-verifier and the docs
   - Test first: tests/test_brokerage_tool.py::test_r4_4_the_claim_verifier_routes_broker_claims_here (fails: not documented yet)
   - Agent tool list and prose, Codex verify-claim skill, both claim-verification, SKILL and tool-reference copies, counts, CHANGELOG
   - Requirements: [R4.4], [R4.6]

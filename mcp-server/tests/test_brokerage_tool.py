@@ -352,3 +352,57 @@ async def test_r3_3_a_column_made_meanwhile_is_still_written(monkeypatch, ledger
                                    {"success": False, "error": "Column already exists"}))
     out = await run(write_columns=True)
     assert out["success"] is True and len(rec.writes()) == 1
+
+
+# ─── R4.4 and R4.6: the claim-verifier and the docs ───────────────────────────
+
+PACKAGES = ("claude-code", "gephi-network-analysis")
+
+
+def _root():
+    from pathlib import Path
+    return Path(__file__).resolve().parents[2]
+
+
+def _rows_naming(text, tool):
+    return [line for line in text.splitlines() if line.startswith("|") and f"`{tool}" in line]
+
+
+def test_r4_4_the_claim_verifier_routes_broker_claims_here():
+    root = _root()
+    agent = (root / "plugins/claude-code/agents/claim-verifier.md").read_text(encoding="utf-8")
+    tool_line = next(line for line in agent.splitlines() if line.startswith("tools:"))
+    body = agent.split("---", 2)[2]
+    assert "mcp__plugin_gephi-network-analysis_gephi-ai__gephi_brokerage" in tool_line
+    assert "gephi_brokerage" in body
+    assert "mcp__plugin_gephi-network-analysis_gephi-ai__gephi_edge_sensitivity" in tool_line
+    codex = (root / "plugins/gephi-network-analysis/skills/verify-claim/SKILL.md"
+             ).read_text(encoding="utf-8")
+    for text in [body, codex]:
+        assert "gephi_brokerage" in text
+        assert "betweenness alone" in text.lower()
+    for package in PACKAGES:
+        guide = (root / "plugins" / package / "skills/gephi/references/claim-verification.md"
+                 ).read_text(encoding="utf-8")
+        rows = _rows_naming(guide, "gephi_brokerage")
+        assert any("broker" in row.lower() for row in rows), package
+        assert "betweenness alone" in guide.lower(), package
+        skill = (root / "plugins" / package / "skills/gephi/SKILL.md").read_text(encoding="utf-8")
+        assert "gephi_brokerage" in skill, package
+
+
+@pytest.mark.parametrize("package", PACKAGES)
+def test_r4_6_both_tool_references_document_the_tool_and_each_parameter(package):
+    import inspect
+    import re
+
+    reference = (_root() / "plugins" / package / "skills/gephi/references/tool-reference.md"
+                 ).read_text(encoding="utf-8")
+    assert "### gephi_brokerage\n" in reference
+    section = reference.split("### gephi_brokerage\n", 1)[1].split("\n### ", 1)[0]
+    params = next(line for line in section.splitlines() if line.startswith("- **Params**"))
+    for name in inspect.signature(gephi_mcp.gephi_brokerage).parameters:
+        assert re.search(rf"\b{name}\??:", params), f"{name} missing from {package}'s Params"
+    sensitivity = reference.split("### gephi_edge_sensitivity\n", 1)[1].split("\n### ", 1)[0]
+    for metric in ("effective_size", "constraint", "brokerage"):
+        assert f"`{metric}`" in sensitivity, f"{metric} missing from {package}'s sensitivity"

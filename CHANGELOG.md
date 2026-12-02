@@ -29,6 +29,16 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   a share above 0.05 a difference. Both are read-only, take a seed so a run can be repeated, and
   are recorded in `gephi_session_receipt`; the claim-verifier routes "groups keep to themselves"
   and "it is clustered" claims to them.
+- **`gephi_brokerage`: who brokers?** Betweenness counts shortest paths; it does not say whether a
+  node's contacts are otherwise unconnected or which groups it joins. `gephi_brokerage` reports
+  every node's Burt constraint and effective size (networkx's, with repeated ties merged and
+  self-loops set aside), lowest constraint first, and, given a group column, each node's count of
+  open two-step paths in each Gould-Fernandez role: coordinator, itinerant, representative,
+  gatekeeper and liaison (representative and gatekeeper merge on an undirected graph). It reads
+  only, unless `write_columns` writes `constraint`, `effective_size` and `broker_<role>` columns
+  for sizing or colouring the map, and it refuses to replace an existing column without
+  `overwrite`. `gephi_edge_sensitivity` takes `effective_size`, `constraint` and `brokerage` role
+  claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
 - `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.
