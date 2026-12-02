@@ -63,11 +63,14 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   values (keyed `title (id)`) instead of merging.
 - Legends read swatches from colours with an alpha channel (`rgba(...)`); such a group was left
   without a swatch.
-- `gephi_text_to_network` lemmatizes when the NLTK data is installed the way
-  `python -m nltk.downloader` leaves it, with the two corpora zipped. Before, that install was
-  reported as `lemmatization: unavailable` unless the older tagger was also present, and an
-  install with the older tagger and no wordnet was reported as available and then failed on the
-  first text.
+- `gephi_text_to_network` reports lemmatization as available only when it works. It used to
+  judge by which NLTK data files were present: the zipped corpora `python -m nltk.downloader`
+  leaves were reported as `unavailable`, omw-1.4 (which English does not use) was required, and
+  a tagger under the name nltk 3.8 used was reported as available on nltk 3.9 and later, which
+  then failed on the first text. It now tags and lemmatizes three words once and checks the
+  result. The server now needs nltk 3.9 or later, which reads its tagger from JSON where 3.8
+  unpickled it (CVE-2024-39705); the download command is
+  `python -m nltk.downloader wordnet averaged_perceptron_tagger_eng`.
 
 ### Changed
 

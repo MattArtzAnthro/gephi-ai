@@ -26,7 +26,8 @@ dependencies = [
     "defusedxml>=0.7.1",
     "numpy>=1.24",
     "scipy>=1.10",
-    "nltk>=3.8",
+    # 3.9 reads the tagger from JSON; 3.8 unpickled it (CVE-2024-39705).
+    "nltk>=3.9,<4",
     "pillow>=10.0",
     # gephi_edge_sensitivity rebuilds and re-measures the graph per edge definition.
     "networkx>=3.4,<4",

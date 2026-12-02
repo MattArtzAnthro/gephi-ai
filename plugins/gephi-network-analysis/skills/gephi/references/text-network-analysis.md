@@ -358,7 +358,7 @@ Words are lemmatized (tagged by part of speech, then reduced to a dictionary
 root: "dogs" and "running" become "dog" and "run") rather than only
 lowercased, so inflected forms land on one node. This needs NLTK's wordnet
 corpus and tagger installed locally (`python -m nltk.downloader wordnet
-omw-1.4 averaged_perceptron_tagger_eng`). Without them the tool falls back to
+averaged_perceptron_tagger_eng`). Without them the tool falls back to
 lowercasing only, and `stats.lemmatization` says which mode ran. Check it and
 disclose it if asked; never assume lemmatization happened.
 

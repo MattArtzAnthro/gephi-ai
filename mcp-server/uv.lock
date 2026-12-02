@@ -500,7 +500,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.1,<3" },
     { name = "networkx", specifier = ">=3.4,<4" },
     { name = "networkx", marker = "extra == 'dev'", specifier = ">=3.4" },
-    { name = "nltk", specifier = ">=3.8" },
+    { name = "nltk", specifier = ">=3.9,<4" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.0.0" },

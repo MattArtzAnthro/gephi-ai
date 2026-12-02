@@ -12,7 +12,7 @@ labels in an actual Gephi graph, and a stemmer's mangled fragments ("argu" for
 "argument"/"arguing") would look broken on a canvas in a way they'd never be
 noticed as plain features in a typical text-mining pipeline. POS-aware
 lemmatization needs NLTK's wordnet corpus and POS tagger, downloaded once via
-`python -m nltk.downloader wordnet omw-1.4 averaged_perceptron_tagger_eng`.
+`python -m nltk.downloader wordnet averaged_perceptron_tagger_eng`.
 If that data isn't present, this module degrades to lowercasing only rather
 than failing — LEMMATIZATION_AVAILABLE and the stats dict's "lemmatization"
 field disclose which mode actually ran, so a caller (or the assistant) can
@@ -30,28 +30,21 @@ _LEMMA_STATE: dict[str, bool] = {}
 
 
 def _probe_lemmatizer() -> bool:
-    """Import nltk and check its corpora. Deferred to first use: at import time this
-    cost every server process ~1.4 s of startup (three nltk.data.find calls plus the
-    wordnet import) before a single tool could run."""
+    """Tag and lemmatize three words, and trust lemmatization only if that gives the right lemmas.
+
+    Asking which data files exist is not enough: nltk 3.9 and later read only the
+    `averaged_perceptron_tagger_eng` tagger, and a damaged download fails only when read. Deferred
+    to first use, so a server that never builds a text network never loads the language data.
+    """
     try:
         import nltk
-    except ImportError:
-        return False
 
-    def has(*names: str) -> bool:
-        for name in names:
-            try:
-                nltk.data.find(name)
-                return True
-            except LookupError:
-                continue
+        lemmatizer = nltk.stem.WordNetLemmatizer()
+        lemmas = [lemmatizer.lemmatize(word, _wordnet_pos(tag))
+                  for word, tag in nltk.pos_tag(["mice", "were", "running"])]
+    except Exception:  # ImportError, LookupError, or a damaged data file
         return False
-
-    # The downloader leaves both corpora zipped, and find() does not look inside a zip for the
-    # bare name. Older nltk releases shipped the tagger under the second name.
-    return (has("corpora/wordnet", "corpora/wordnet.zip")
-            and has("corpora/omw-1.4", "corpora/omw-1.4.zip")
-            and has("taggers/averaged_perceptron_tagger_eng", "taggers/averaged_perceptron_tagger"))
+    return lemmas == ["mouse", "be", "run"]
 
 
 def _lemmatization_available() -> bool:
