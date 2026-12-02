@@ -75,6 +75,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   result. The server now needs nltk 3.9 or later, which reads its tagger from JSON where 3.8
   unpickled it (CVE-2024-39705); the download command is
   `python -m nltk.downloader wordnet averaged_perceptron_tagger_eng`.
+- **Batch tools read node ids written as numbers.** `gephi_add_nodes`, `gephi_add_edges`,
+  `gephi_bulk_remove_nodes`, `gephi_batch_set_positions`, `gephi_batch_set_node_attributes`,
+  `gephi_batch_set_node_colors` and `gephi_merge_nodes` failed with "Double cannot be cast to
+  String" when an id in the list was a JSON number such as `7`, though the tools that take one
+  node read the same id. Removing edges in one request counted such an edge as not found. A
+  numeric label in `gephi_add_nodes` failed the same way. (Gephi plugin)
 
 ### Changed
 

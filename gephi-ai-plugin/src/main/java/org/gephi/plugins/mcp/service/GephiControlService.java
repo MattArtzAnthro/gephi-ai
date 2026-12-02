@@ -792,6 +792,24 @@ public class GephiControlService {
     }
 
     /**
+     * An id as the text Gephi stores, from a value read out of a JSON list. Gson reads every
+     * number in an untyped list as a double, so the id 7 arrives as 7.0 and is written "7",
+     * the text the endpoints that take a single id read from the same JSON.
+     */
+    static String idText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number) {
+            double d = ((Number) value).doubleValue();
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) {
+                return String.valueOf((long) d);
+            }
+        }
+        return value.toString();
+    }
+
+    /**
      * The node with this id, or null. Ids arrive as text, but a graph imported with integer or
      * long ids keys its nodes by number, so when the text itself finds nothing it is read as the
      * graph's id type and looked up again.
@@ -886,12 +904,12 @@ public class GephiControlService {
             lockWrite(g);
             try {
                 for (Map<String, Object> nd : nodes) {
-                    String id = (String) nd.get("id");
+                    String id = idText(nd.get("id"));
                     if (id == null || nodeById(g, id) != null) {
                         skipped++;
                         continue;
                     }
-                    String label = (String) nd.getOrDefault("label", id);
+                    String label = nd.get("label") == null ? id : idText(nd.get("label"));
                     Node n = gm.factory().newNode(nodeIdFor(gm, id));
                     n.setLabel(label);
                     n.setX((float) (Math.random() * 1000 - 500));
@@ -1328,7 +1346,7 @@ public class GephiControlService {
                 int set = 0;
                 int notFound = 0;
                 for (Map<String, Object> pos : positions) {
-                    String id = (String) pos.get("id");
+                    String id = idText(pos.get("id"));
                     Node n = nodeById(g, id);
                     if (n == null) {
                         notFound++;
@@ -1431,8 +1449,8 @@ public class GephiControlService {
             lockWrite(g);
             try {
                 for (Map<String, Object> ed : edges) {
-                    String src = (String) ed.get("source");
-                    String tgt = (String) ed.get("target");
+                    String src = idText(ed.get("source"));
+                    String tgt = idText(ed.get("target"));
                     if (src == null || tgt == null) {
                         skipped++;
                         continue;
@@ -1536,8 +1554,8 @@ public class GephiControlService {
                 for (Map<String, Object> pair : edges) {
                     Object source = pair == null ? null : pair.get("source");
                     Object target = pair == null ? null : pair.get("target");
-                    Node s = source == null ? null : nodeById(g, source.toString());
-                    Node t = target == null ? null : nodeById(g, target.toString());
+                    Node s = nodeById(g, idText(source));
+                    Node t = nodeById(g, idText(target));
                     Edge e = s == null || t == null ? null : findEdge(g, s, t);
                     if (e == null) {
                         notFound++;
@@ -1899,7 +1917,7 @@ public class GephiControlService {
                 int set = 0;
                 int notFound = 0;
                 for (Map<String, Object> update : updates) {
-                    String id = (String) update.get("id");
+                    String id = idText(update.get("id"));
                     Node n = nodeById(g, id);
                     if (n == null) {
                         notFound++;
@@ -2134,7 +2152,7 @@ public class GephiControlService {
             int set = 0;
             int notFound = 0;
             for (Map<String, Object> nc : nodeColors) {
-                String id = (String) nc.get("id");
+                String id = idText(nc.get("id"));
                 Node n = nodeById(graph, id);
                 if (n == null) {
                     notFound++;

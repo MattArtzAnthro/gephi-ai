@@ -420,8 +420,7 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("ids")) {
                 return errorResult("Missing 'ids' array");
             }
-            List<String> ids = GSON.fromJson(body.get("ids"), List.class);
-            return service.bulkRemoveNodes(ids);
+            return service.bulkRemoveNodes(idList(body.get("ids")));
         }
 
         if ("/graph/nodes".equals(uri) && "GET".equals(method)) {
@@ -921,9 +920,8 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("ids")) {
                 return errorResult("Missing 'ids'");
             }
-            java.util.List<String> ids = GSON.fromJson(body.get("ids"), java.util.List.class);
             String into = body.has("into") ? body.get("into").getAsString() : null;
-            return service.mergeNodes(ids, into);
+            return service.mergeNodes(idList(body.get("ids")), into);
         }
 
         if ("/datalab/regex-column".equals(uri) && "POST".equals(method)) {
@@ -1095,6 +1093,15 @@ public class GephiAPIServer implements HttpHandler {
         }
 
         return errorResult("Unknown endpoint: " + method + " " + uri);
+    }
+
+    /** The ids in a JSON list as text, so an id written as a number reads as it does elsewhere. */
+    static List<String> idList(com.google.gson.JsonElement ids) {
+        List<String> out = new java.util.ArrayList<>();
+        for (com.google.gson.JsonElement el : ids.getAsJsonArray()) {
+            out.add(el.getAsString());
+        }
+        return out;
     }
 
     /**
