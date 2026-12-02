@@ -43,6 +43,13 @@ public class GephiAPIServer implements HttpHandler {
     private static final Logger LOGGER = Logger.getLogger(GephiAPIServer.class.getName());
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String NOTHING_CHANGED = ". Nothing was changed.";
+    /** For each endpoint, the optional field that holds an object of settings when it is sent. */
+    private static final Map<String, String> OBJECT_FIELDS = Map.of(
+        "/graph/node/add", "attributes",
+        "/appearance/partition/color", "colors",
+        "/appearance/edge/partition-color", "colors",
+        "/statistics/run", "params",
+        "/layout/run", "properties");
     private final GephiControlService service;
     private final int port;
     private volatile HttpServer httpServer;
@@ -246,6 +253,10 @@ public class GephiAPIServer implements HttpHandler {
 
     @SuppressWarnings("unchecked")
     private JsonObject routeRequest(String uri, String method, Map<String, String> params, JsonObject body) {
+        String shape = notAnObject(body, OBJECT_FIELDS.get(uri));
+        if (shape != null) {
+            return errorResult(shape);
+        }
 
         // ─── Health ──────────────────────────────────────────────────
 
@@ -405,7 +416,7 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("nodes")) {
                 return errorResult("Missing 'nodes' array");
             }
-            String problem = batchProblem("nodes", body.get("nodes"), "id:id", "label:id", "attributes:obj");
+            String problem = batchProblem("nodes", body.get("nodes"), "id:newid", "label:id", "attributes:obj");
             if (problem != null) {
                 return errorResult(problem);
             }
@@ -1175,7 +1186,17 @@ public class GephiAPIServer implements HttpHandler {
         return null;
     }
 
-    /** Why a value is not of its kind (id, num, bool, obj or byte), or null when it is. */
+    /**
+     * Says so when a field that holds an object of settings was sent as something else. Such a
+     * value used to be passed over, so the request ran as if the settings had not been sent.
+     */
+    static String notAnObject(JsonObject body, String field) {
+        com.google.gson.JsonElement value = body == null || field == null ? null : body.get(field);
+        return value == null || value.isJsonNull() || value.isJsonObject() ? null
+            : "'" + field + "' must be an object";
+    }
+
+    /** Why a value is not of its kind (id, newid, num, bool, obj or byte), or null when it is. */
     static String valueProblem(String kind, com.google.gson.JsonElement value) {
         boolean primitive = value.isJsonPrimitive();
         boolean number = primitive && value.getAsJsonPrimitive().isNumber()
@@ -1183,6 +1204,11 @@ public class GephiAPIServer implements HttpHandler {
         switch (kind) {
             case "id":
                 return primitive && !value.getAsJsonPrimitive().isBoolean() ? null : "must be text or a number";
+            case "newid":
+                if (valueProblem("id", value) != null) {
+                    return valueProblem("id", value);
+                }
+                return value.getAsString().isBlank() ? "must not be empty" : null;
             case "num":
                 return number ? null : "must be a number";
             case "bool":

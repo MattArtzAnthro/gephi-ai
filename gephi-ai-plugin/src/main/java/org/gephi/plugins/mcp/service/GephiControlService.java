@@ -784,6 +784,9 @@ public class GephiControlService {
     }
 
     public JsonObject renameWorkspace(int index, String name) {
+        if (name == null || name.isBlank()) {
+            return error("Workspace name must not be empty");
+        }
         return onProjectThread(() -> {
             ProjectController pc = getProjectController();
             if (pc.getCurrentProject() == null) {
@@ -882,6 +885,9 @@ public class GephiControlService {
      * GraphModel.
      */
     static JsonObject addNodeToModel(GraphModel gm, String id, String label, Map<String, Object> attrs) {
+        if (id == null || id.isBlank()) {
+            return error("Node id must not be empty");
+        }
         try {
             Graph g = gm.getGraph();
             lockWrite(g);
@@ -2115,6 +2121,9 @@ public class GephiControlService {
             if (ws == null) {
                 return error("No project open");
             }
+            if (!(size >= 0) || Float.isInfinite(size)) {
+                return error("'size' must be 0 or more, not " + size);
+            }
             Graph graph = currentGraphModel().getGraph();
             Node n = nodeById(graph, id);
             if (n == null) {
@@ -2204,6 +2213,9 @@ public class GephiControlService {
         Workspace ws = currentWorkspace();
         if (ws == null) {
             return error("No project open");
+        }
+        if (size != null && (!(size >= 0) || size.isInfinite())) {
+            return error("'size' must be 0 or more, not " + size);
         }
         try {
             Graph graph = currentGraphModel().getGraph();
@@ -2591,6 +2603,12 @@ public class GephiControlService {
         Workspace ws = currentWorkspace();
         if (ws == null) {
             return error("No project open");
+        }
+        if (!(minSize >= 0) || Float.isInfinite(minSize)) {
+            return error("'min_size' must be 0 or more, not " + minSize);
+        }
+        if (!(maxSize >= minSize) || Float.isInfinite(maxSize)) {
+            return error("'min_size' (" + minSize + ") must not be greater than 'max_size' (" + maxSize + ")");
         }
         try {
             GraphModel gm = currentGraphModel();

@@ -141,10 +141,11 @@ class ApiAnalysisTest extends ApiTestBase {
     }
 
     @Test
-    void namedStatisticRunsWhenItsParametersAreNotAnObject() throws Exception {
-        JsonObject r = ok(post("/statistics/run", "{'name': 'Degree', 'params': 'x'}"));
+    void namedStatisticIsRefusedWhenItsParametersAreNotAnObject() throws Exception {
+        String error = refused(post("/statistics/run", "{'name': 'Degree', 'params': 'x'}"));
 
-        assertEquals(1.6, r.get("average_degree").getAsDouble(), 1e-9);
+        assertEquals("'params' must be an object", error);
+        assertNull(model().getNodeTable().getColumn("degree"), "the statistic did not run");
     }
 
     @Test
@@ -231,7 +232,7 @@ class ApiAnalysisTest extends ApiTestBase {
 
     @Test
     void partitionColourWithoutAPaletteStillSeparatesTheGroups() throws Exception {
-        JsonObject r = ok(post("/appearance/partition/color", "{'column': 'group', 'colors': 'bright'}"));
+        JsonObject r = ok(post("/appearance/partition/color", "{'column': 'group', 'colors': null}"));
 
         assertEquals(2, r.get("partitions").getAsInt());
         assertEquals(node("a").getColor(), node("b").getColor());

@@ -128,6 +128,15 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   wrong kind is named by its place in the list, as in `positions[1]: 'x' must be a number`, and
   nothing is changed. An entry whose node is not in the graph is still counted, not refused.
   (Gephi plugin)
+- **Values that make no sense for their field are refused.** These were accepted: an empty or
+  blank node id in `gephi_add_node` and `gephi_add_nodes`, which made a node no later call could
+  name; a size below zero in `gephi_set_node_size` and `gephi_reset_appearance`; a `min_size`
+  below zero or above `max_size` in `gephi_size_by_ranking`; and an empty name in
+  `gephi_rename_workspace`. Text or a list sent where an object belongs was passed over, so the
+  request ran as if nothing had been sent: `attributes` in `gephi_add_node`, `colors` in
+  `gephi_color_by_partition` and `gephi_color_edges_by_partition`, `params` in
+  `gephi_run_statistic` and `properties` in `gephi_run_layout`. Each is now refused with a
+  message naming the field, and nothing is changed. (Gephi plugin)
 
 - `gephi_health_check` no longer reports an update for a version it cannot read. A plugin or
   server version with no number in it (a development build, say) compared as older than every
