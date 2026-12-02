@@ -541,6 +541,8 @@ def _level_modularity(out: _Rows, community: list[int], out_degree: list[Any],
                       in_degree: list[Any], directed: bool) -> float:
     total = sum(out_degree)
     m = total if directed else total / 2
+    if m == 0:
+        return 0  # as networkx: ties that weigh nothing in total have no modularity to raise
     norm = 1 / total**2
     groups = max(community) + 1
     inside: list[Any] = [0] * groups

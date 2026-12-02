@@ -1032,3 +1032,25 @@ def test_ties_drawn_from_the_generator_s_bits_are_the_ties_randrange_draws(direc
     assert a == b
     assert a[0] != list(g.edges())
     assert quick.getstate() == through_randrange.getstate()
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("ties", [
+    [("a", "b", 0.0), ("b", "c", 0.0)],     # every tie weighs nothing
+    [("a", "a", 0.0)],                      # the one tie is a node's tie to itself
+    [("a", "b", 1.0), ("b", "c", -1.0)],    # weights that cancel
+])
+def test_ties_that_weigh_nothing_in_total_leave_each_node_alone_as_networkx_leaves_it(
+        directed, ties):
+    """networkx gives modularity 0 when the weights add up to nothing, and so moves no node.
+    Dividing by that total instead stopped the search with an error."""
+    g = nx.DiGraph() if directed else nx.Graph()
+    g.add_nodes_from("abcd")
+    g.add_weighted_edges_from(ties)
+    try:
+        found = chance._louvain(g, random.Random(1))
+    except ZeroDivisionError:
+        found = "divided by the total weight, which is 0"
+    assert found == nx.community.louvain_communities(g, seed=random.Random(1))
+    assert found == [{"a"}, {"b"}, {"c"}, {"d"}]
+    assert chance._modularity(g, random.Random(1)) == 0
