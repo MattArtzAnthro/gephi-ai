@@ -100,10 +100,14 @@
   document.title = data.title;
   $("title").textContent = data.title;
   $("caption").textContent = data.caption;
-  if (data.shown && data.shown.trimmed) {
+  if (data.shown && (data.shown.trimmed || data.shown.filtered)) {
     const s = data.shown;
+    const which = s.trimmed && s.filtered
+      ? "the highest-degree nodes a filter in Gephi left visible, and the ties between them"
+      : s.trimmed ? "the highest-degree nodes and the ties between them"
+      : "the part of the network a filter in Gephi left visible";
     $("shown").textContent = `Showing ${s.nodes} of ${s.total_nodes} nodes and ${s.edges} of ` +
-      `${s.total_edges} edges: the highest-degree nodes and the ties between them.`;
+      `${s.total_edges} edges: ${which}.`;
     $("shown").hidden = false;
   }
   if (data.legend) {

@@ -29,7 +29,8 @@ def gexf(nodes, edges, *, directed=False, node_attrs=("group", "notes"), edge_at
            f'<attributes class="edge">{eattr}</attributes><nodes>']
     for nid, label, x, y, size, (r, g, b), attrs in nodes:
         values = "".join(f'<attvalue for="{k}" value="{v}"/>' for k, v in attrs.items())
-        out.append(f'<node id="{nid}" label="{label}"><attvalues>{values}</attvalues>'
+        named = "" if label is None else f' label="{label}"'
+        out.append(f'<node id="{nid}"{named}><attvalues>{values}</attvalues>'
                    f'<viz:position x="{x}" y="{y}"/><viz:size value="{size}"/>'
                    f'<viz:color r="{r}" g="{g}" b="{b}"/></node>')
     out.append("</nodes><edges>")
@@ -66,7 +67,7 @@ def test_r1_1_payload_holds_every_node_drawn_as_exported_and_every_edge(graph):
     assert pairs == {frozenset((keys["Alice"], keys["Malik"])),
                      frozenset((keys["Malik"], keys["Bea"]))}
     assert p["shown"] == {"nodes": 3, "edges": 2, "total_nodes": 3, "total_edges": 2,
-                          "trimmed": False}
+                          "trimmed": False, "filtered": False}
 
 
 def test_r3_3_unchosen_values_and_ids_never_reach_the_payload(graph):
@@ -141,7 +142,7 @@ def test_a_trimmed_graph_reports_what_it_shows_of_the_whole():
     graph = parse_gexf(gexf(NODES, EDGES), max_nodes=2)
     p = web_map.select(graph, columns=None, anonymous=False)
     assert p["shown"] == {"nodes": 2, "edges": 1, "total_nodes": 3, "total_edges": 2,
-                          "trimmed": True}
+                          "trimmed": True, "filtered": False}
 
 
 # ─── The page ────────────────────────────────────────────────────────────────
@@ -224,6 +225,7 @@ def test_the_legend_goes_in_as_given(graph):
 
 # ─── The record ──────────────────────────────────────────────────────────────
 
+import session_ledger  # noqa: E402
 from session_ledger import Ledger  # noqa: E402
 
 
@@ -340,7 +342,7 @@ async def test_r6_1_a_written_map_is_on_the_receipt(fake, tmp_path):
     await export(file=path, columns=["group"], anonymous=True)
     assert gephi_mcp.LEDGER.receipt()["exports"] == [
         {"operation": "web_map", "file": path, "columns": ["group"], "anonymous": True,
-         "nodes": 3, "edges": 2, "trimmed": False}]
+         "nodes": 3, "edges": 2, "trimmed": False, "filtered": False}]
 
 
 async def test_r4_3_the_legend_is_the_one_export_legend_draws(fake, tmp_path):
@@ -520,7 +522,7 @@ def test_edge_colour_and_default_weight_and_dangling_edges():
 def test_counts_default_to_what_is_shown_when_the_graph_does_not_give_them():
     p = web_map.select(hand_graph([hand_node("a", 0, 0)], []), columns=None, anonymous=False)
     assert p["shown"] == {"nodes": 1, "edges": 0, "total_nodes": 1, "total_edges": 0,
-                          "trimmed": False}
+                          "trimmed": False, "filtered": False}
 
 
 def test_every_character_that_could_end_or_bend_the_script_is_escaped(graph):
@@ -541,3 +543,211 @@ def test_a_blank_title_falls_back_and_the_caption_message_is_exact(graph):
         web_map.render(payload, title="t", caption="", legend_svg=None)
     assert str(err.value) == ("A shared map needs a caption: what the nodes and ties are, the "
                               "layout, and what colour and size encode.")
+
+
+# ─── Gaps the test audit found ────────────────────────────────────────────────
+
+UNLABELLED_ID = "jane.doe@example.org"
+EMPTY_LABEL_ID = "participant-0077"
+
+
+async def test_r3_3_a_node_without_a_label_never_puts_its_id_in_the_file(monkeypatch, tmp_path):
+    nodes = [(UNLABELLED_ID, None, 0, 0, 10, (200, 0, 0), {"group": "north", "notes": "a"}),
+             (EMPTY_LABEL_ID, "", 10, 5, 20, (0, 200, 0), {"group": "south", "notes": "b"}),
+             ("n3", "Bea", -5, 8, 15, (0, 0, 200), {"group": "south", "notes": "c"})]
+    edges = [(UNLABELLED_ID, EMPTY_LABEL_ID, 1, {}), (EMPTY_LABEL_ID, "n3", 1, {})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, edges)))
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert out["success"] is True
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert UNLABELLED_ID not in html and EMPTY_LABEL_ID not in html
+    assert [n["l"] for n in embedded(html)["nodes"]] == ["Node 1", "Node 2", "Bea"]
+
+
+async def test_r3_3_a_legend_never_reads_a_column_that_only_looks_like_the_shared_one(
+        monkeypatch, tmp_path):
+    attrs = ("secret role", "SecretRole")
+    nodes = [("a", "Ann", 0, 0, 10, (200, 0, 0), {"secret role": "SENTINEL-ROLE-1",
+                                                  "SecretRole": "lead"}),
+             ("b", "Ben", 10, 5, 10, (0, 0, 200), {"secret role": "SENTINEL-ROLE-2",
+                                                   "SecretRole": "member"})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request",
+                        FakeGephi(gexf(nodes, [("a", "b", 1, {})], node_attrs=attrs)))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("color_by_partition", column="SecretRole")
+    out = await export(file=str(tmp_path / "m.html"), columns=["SecretRole"])
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert out["legend"] is True
+    assert "SENTINEL-ROLE" not in html
+    legend = embedded(html)["legend"]
+    assert "lead" in legend and "member" in legend
+
+
+class FilteredGephi(FakeGephi):
+    """The plugin's reply when a Gephi filter is on: the file holds the visible graph only."""
+
+    async def __call__(self, method, endpoint, params=None, json_data=None, timeout=None):
+        reply = await super().__call__(method, endpoint, params, json_data, timeout)
+        return {**reply, "view": "visible", "filter_active": True, "full_node_count": 10,
+                "full_edge_count": 14, "visible_node_count": 3, "visible_edge_count": 2}
+
+
+async def test_r5_3_a_map_of_a_filtered_graph_says_how_much_it_shows(monkeypatch, tmp_path):
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FilteredGephi(gexf(NODES, EDGES)))
+    gephi_mcp.LEDGER.reset()
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["success"] is True and out["filtered"] is True
+    assert "filter" in out["filter_warning"] and "10" in out["filter_warning"]
+    shown = embedded((tmp_path / "m.html").read_text(encoding="utf-8"))["shown"]
+    assert shown == {"nodes": 3, "edges": 2, "total_nodes": 10, "total_edges": 14,
+                     "trimmed": False, "filtered": True}
+    assert gephi_mcp.LEDGER.receipt()["exports"][0]["filtered"] is True
+
+
+async def test_an_unfiltered_map_says_nothing_about_a_filter(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["filtered"] is False and "filter_warning" not in out
+    shown = embedded((tmp_path / "m.html").read_text(encoding="utf-8"))["shown"]
+    assert shown["filtered"] is False
+
+
+async def test_r5_2_trimming_keeps_the_hub_even_when_it_comes_last(monkeypatch, tmp_path):
+    nodes = [(f"v{i}", f"Leaf {i}", i, i, 5, (0, 0, 200), {"group": "g", "notes": ""})
+             for i in range(4)]
+    nodes.append(("hub", "Hub", 50, 50, 5, (200, 0, 0), {"group": "g", "notes": ""}))
+    edges = [(f"v{i}", "hub", 1, {}) for i in range(4)]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, edges)))
+    out = await export(file=str(tmp_path / "m.html"), max_nodes=1, allow_trim=True)
+    assert out["success"] is True
+    assert [n["l"] for n in embedded((tmp_path / "m.html").read_text("utf-8"))["nodes"]] == ["Hub"]
+
+
+async def test_r5_3_a_graph_exactly_at_the_limit_is_not_called_trimmed(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), max_nodes=3, allow_trim=True)
+    assert out["trimmed"] is False
+    assert embedded((tmp_path / "m.html").read_text("utf-8"))["shown"]["trimmed"] is False
+
+
+async def test_a_limit_below_one_node_is_refused(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), max_nodes=0)
+    assert out == {"success": False, "error": "max_nodes must be at least 1."}
+    assert fake.calls == []
+
+
+async def test_the_legend_and_the_map_come_from_one_read_of_gephi(fake, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert [c[:2] for c in fake.calls] == [("POST", "/export/gexf")]
+
+
+async def test_a_trimmed_map_lists_only_the_groups_it_shows(monkeypatch, tmp_path):
+    nodes = [("hub", "Hub", 0, 0, 5, (200, 0, 0), {"group": "kept", "notes": ""}),
+             ("p", "P", 1, 1, 5, (200, 0, 0), {"group": "kept", "notes": ""}),
+             ("q", "Q", 2, 2, 5, (0, 0, 200), {"group": "SENTINEL-GONE", "notes": ""})]
+    edges = [("hub", "p", 1, {}), ("hub", "q", 1, {}), ("p", "hub", 1, {})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, edges)))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    await export(file=str(tmp_path / "m.html"), columns=["group"], max_nodes=2, allow_trim=True)
+    assert "SENTINEL-GONE" not in (tmp_path / "m.html").read_text(encoding="utf-8")
+
+
+async def test_r6_1_a_relative_path_is_refused_before_gephi_is_asked(fake):
+    out = await export(file="maps/m.html")
+    assert out["success"] is False and "absolute" in out["error"]
+    assert fake.calls == []
+
+
+async def test_a_home_relative_path_is_expanded_in_the_result_and_the_receipt(
+        fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    out = await export(file="~/m.html")
+    assert out["file"] == str(tmp_path / "m.html") and (tmp_path / "m.html").exists()
+    assert gephi_mcp.LEDGER.receipt()["exports"][0]["file"] == str(tmp_path / "m.html")
+
+
+async def test_r6_1_an_export_stays_on_the_receipt_however_many_graphs_follow(fake, tmp_path):
+    path = str(tmp_path / "m.html")
+    await export(file=path)
+    for i in range(session_ledger.EARLIER_KEPT + 5):
+        gephi_mcp.LEDGER.record("statistic", metric=f"m{i}")
+        gephi_mcp.LEDGER.start_new_graph("import")
+    files = [e["file"] for section in gephi_mcp.LEDGER.receipt()["earlier"]
+             for e in section["exports"]]
+    assert files == [path]
+    assert len(gephi_mcp.LEDGER.receipt()["earlier"]) == session_ledger.EARLIER_KEPT
+
+
+async def test_non_ascii_labels_arrive_unchanged(monkeypatch, tmp_path):
+    nodes = [("a", "Zoë Łukasz 東京", 0, 0, 5, (200, 0, 0), {"group": "g", "notes": ""}),
+             ("b", "Bea", 1, 1, 5, (0, 0, 200), {"group": "g", "notes": ""})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, [("a", "b", 1, {})])))
+    await export(file=str(tmp_path / "m.html"))
+    html = (tmp_path / "m.html").read_bytes().decode("utf-8")
+    assert embedded(html)["nodes"][0]["l"] == "Zoë Łukasz 東京"
+
+
+async def test_an_existing_file_is_replaced(fake, tmp_path):
+    (tmp_path / "m.html").write_text("old", encoding="utf-8")
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["success"] is True
+    assert (tmp_path / "m.html").read_text(encoding="utf-8") != "old"
+
+
+async def test_a_write_that_fails_part_way_leaves_no_temporary_file(fake, tmp_path, monkeypatch):
+    real_fdopen = os.fdopen
+
+    class Full:
+        def __init__(self, fd, *a, **kw):
+            self.fh = real_fdopen(fd, *a, **kw)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.fh.close()
+
+        def write(self, text):
+            raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(gephi_mcp.os, "fdopen", Full)
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["success"] is False and "No space left" in out["error"]
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_r3_5_an_anonymous_file_with_a_legend_holds_no_label_or_id(fake, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"], anonymous=True)
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert out["legend"] is True
+    for nid, label, *_ in NODES:
+        assert f'"{nid}"' not in html and f'"{label}"' not in html
+        assert f">{label}<" not in html
+
+
+async def test_r4_5_a_node_size_mapping_on_a_column_called_weight_is_not_the_edge_weight(
+        monkeypatch, tmp_path):
+    nodes = [("a", "Ann", 0, 0, 10, (200, 0, 0), {"weight": "SENTINEL-W-1"}),
+             ("b", "Ben", 10, 5, 20, (0, 0, 200), {"weight": "SENTINEL-W-2"})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(
+        gexf(nodes, [("a", "b", 1, {})], node_attrs=("weight",))))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("size_by_ranking", column="weight", min_size=5, max_size=20)
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["legend"] is False and "weight" in out["legend_left_out"]
+
+
+async def test_export_legend_reads_swatches_from_the_named_column_only(monkeypatch, tmp_path):
+    attrs = ("secret role", "SecretRole")
+    nodes = [("a", "Ann", 0, 0, 10, (200, 0, 0), {"secret role": "SENTINEL-ROLE-1",
+                                                  "SecretRole": "lead"}),
+             ("b", "Ben", 10, 5, 10, (0, 0, 200), {"secret role": "SENTINEL-ROLE-2",
+                                                   "SecretRole": "member"})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request",
+                        FakeGephi(gexf(nodes, [("a", "b", 1, {})], node_attrs=attrs)))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("color_by_partition", column="SecretRole")
+    await gephi_mcp.gephi_export_legend(file=str(tmp_path / "legend.svg"))
+    drawn = (tmp_path / "legend.svg").read_text(encoding="utf-8")
+    assert "SENTINEL-ROLE" not in drawn and "lead" in drawn and "member" in drawn

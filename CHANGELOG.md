@@ -14,8 +14,16 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   ids never do, only the columns you name carry values, and `anonymous` replaces every label with
   a number. The caption is required and shown on the page. The legend is `gephi_export_legend`'s,
   limited to shared columns. Graphs over 5,000 nodes are refused unless you allow trimming to the
-  highest-degree nodes, and then the page says how much it shows. Each export is listed under
-  `exports` in `gephi_session_receipt`.
+  highest-degree nodes, and then the page says how much it shows; it does the same when a Gephi
+  filter is on. A node with no label of its own is shown as "Node n", never by its id. The legend
+  is drawn from the same read of the graph as the map, so it lists only the groups the file
+  shows. `file` must be an absolute path. Each export is listed under `exports` in
+  `gephi_session_receipt`, and a record that holds one is kept however many graphs follow.
+
+### Fixed
+- `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.
+  Before, a column whose name differed only in spaces, underscores or case (`secret role` beside
+  `SecretRole`) could supply the swatches, and its values, in place of the one mapped.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

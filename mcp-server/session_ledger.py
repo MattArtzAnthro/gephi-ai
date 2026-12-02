@@ -41,7 +41,8 @@ _ANALYSES = ("compare_partitions", "community_stability", "edge_sensitivity")
 #: Files written for other people to open, kept so the receipt says what left the project.
 _EXPORTS = ("web_map",)
 
-#: Earlier sections kept, so a long session does not grow without bound.
+#: Earlier sections kept, so a long session does not grow without bound. A section that records
+#: a file shared out of the project is kept beyond this, because what left must stay answerable.
 EARLIER_KEPT = 20
 
 _log = logging.getLogger("gephi_mcp.ledger")
@@ -70,7 +71,14 @@ class Ledger:
         try:
             if self.entries:
                 self.earlier.append({"ended_by": ended_by, **self._summary(self.entries)})
-                self.earlier = self.earlier[-EARLIER_KEPT:]
+                excess = len(self.earlier) - EARLIER_KEPT
+                kept = []
+                for section in self.earlier:
+                    if excess > 0 and not section.get("exports"):
+                        excess -= 1
+                        continue
+                    kept.append(section)
+                self.earlier = kept
         except Exception:
             _log.warning("could not keep the record of the previous graph", exc_info=True)
         self.reset()

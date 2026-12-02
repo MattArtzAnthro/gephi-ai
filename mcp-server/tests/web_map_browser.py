@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import web_map  # noqa: E402
+from legend import legend_document  # noqa: E402
 
 HOSTILE = '<img src=x onerror="window.pwned=1">'
 CAPTION = "Who works with whom. ForceAtlas2; colour is the team."
@@ -32,8 +33,8 @@ def node(key, label, x, y, size, color, group):
             "attributes": {"group": group, "notes": "private"}}
 
 
-def graph(*, trimmed=False, hostile=False):
-    nodes = [node("a", HOSTILE if hostile else "Alice", 0, 0, 10, "rgb(200,0,0)", "north"),
+def graph(*, trimmed=False, hostile=False, filtered=False, label="Alice"):
+    nodes = [node("a", HOSTILE if hostile else label, 0, 0, 10, "rgb(200,0,0)", "north"),
              node("m", "Malik", 100, 50, 20, "rgb(0,160,0)", "south"),
              node("b", "Bea", -50, 80, 15, "rgb(0,0,200)", "south"),
              node("z", "Zed", 200, -100, 12, "rgb(120,120,0)", "west")]
@@ -42,7 +43,8 @@ def graph(*, trimmed=False, hostile=False):
              {"source": "b", "target": "z", "size": 1.0, "color": None}]
     return {"nodes": nodes, "edges": edges, "directed": False,
             "node_count_total": 6 if trimmed else 4, "edge_count_total": 5 if trimmed else 3,
-            "truncated": trimmed, "attr_key": {"group": "group", "notes": "notes"}}
+            "truncated": trimmed, "filtered": filtered,
+            "attr_key": {"group": "group", "notes": "notes"}}
 
 
 @pytest.fixture(scope="module")
@@ -58,9 +60,9 @@ def browser():
 def open_map(browser, tmp_path):
     pages = []
 
-    def opener(**kw):
+    def opener(legend_svg=None, **kw):
         payload = web_map.select(graph(**kw), columns=["group"], anonymous=False)
-        html = web_map.render(payload, title="Teams", caption=CAPTION, legend_svg=None)
+        html = web_map.render(payload, title="Teams", caption=CAPTION, legend_svg=legend_svg)
         path = tmp_path / "map.html"
         path.write_text(html, encoding="utf-8")
         context = browser.new_context(offline=True, viewport={"width": 1200, "height": 800})
@@ -228,3 +230,28 @@ def test_r5_3_a_trimmed_map_says_how_much_it_shows(open_map):
 
 def test_an_untrimmed_map_has_no_trimming_note(open_map):
     assert not open_map().locator("#shown").is_visible()
+
+
+def test_a_filtered_map_says_how_much_of_the_network_it_shows(open_map):
+    note = open_map(filtered=True, trimmed=True).locator("#shown")
+    assert note.is_visible()
+    text = note.text_content()
+    assert "4 of 6 nodes" in text and "3 of 5 edges" in text and "filter in Gephi" in text
+
+
+def test_r4_3_the_legend_the_server_draws_is_shown(open_map):
+    items = [{"channel": "node colour", "column": "group",
+              "groups": {"north": "#c80000", "south": "#00a000"}}]
+    svg = legend_document(items).split("?>", 1)[1].strip()
+    legend = open_map(legend_svg=svg).locator("#legend")
+    assert legend.is_visible()
+    assert legend.locator("svg").count() == 1
+    text = legend.text_content()
+    assert "group" in text and "north" in text and "south" in text
+
+
+def test_a_label_in_any_script_can_be_found(open_map):
+    page = open_map(label="Zoë Łukasz 東京")
+    page.fill("#search", "zoë")
+    page.wait_for_timeout(100)
+    assert page.locator("#hits button").all_text_contents() == ["Zoë Łukasz 東京"]

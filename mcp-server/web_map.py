@@ -65,9 +65,11 @@ def select(graph: dict[str, Any], *, columns: list[str] | None, anonymous: bool)
         key = str(index)
         keys[node["key"]] = key
         attrs = node.get("attributes") or {}
+        # A node with no label of its own would show its id, which never goes in.
+        named = node.get("labelled", node["label"] != node["key"])
         out_nodes.append({
             "k": key,
-            "l": f"Node {index + 1}" if anonymous else str(node["label"]),
+            "l": str(node["label"]) if named and not anonymous else f"Node {index + 1}",
             "x": float(node["x"]), "y": float(node["y"]),
             "s": float(node["size"]), "c": node["color"],
             "a": {col: attrs[col] for col in included if attrs.get(col) is not None},
@@ -83,7 +85,8 @@ def select(graph: dict[str, Any], *, columns: list[str] | None, anonymous: bool)
         "shown": {"nodes": len(out_nodes), "edges": len(out_edges),
                   "total_nodes": graph.get("node_count_total", len(out_nodes)),
                   "total_edges": graph.get("edge_count_total", len(out_edges)),
-                  "trimmed": bool(graph.get("truncated"))},
+                  "trimmed": bool(graph.get("truncated")),
+                  "filtered": bool(graph.get("filtered"))},
     }
 
 

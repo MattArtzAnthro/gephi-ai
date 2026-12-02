@@ -98,6 +98,8 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
         node = {
             "key": n.get("id"),
             "label": n.get("label") or n.get("id"),
+            # False when the label above is only the id standing in for a missing one.
+            "labelled": bool((n.get("label") or "").strip()),
             "x": 0.0, "y": 0.0, "size": 5.0, "color": "#999999",
             "attributes": {},
         }

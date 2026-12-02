@@ -3192,12 +3192,20 @@ async def _derive_partition_colours(column: str) -> dict[str, str] | None:
     if not (isinstance(exported, dict) and exported.get("success") and exported.get("content")):
         return None
     from gephi_mcp_viewer import parse_gexf
-    graph = parse_gexf(exported["content"], max_nodes=10**9)
-    wanted = column.replace("_", "").replace(" ", "").lower()
+    return _partition_colours(parse_gexf(exported["content"], max_nodes=10**9), column)
+
+
+def _partition_colours(graph: dict, column: str) -> dict[str, str] | None:
+    """Each group's colour as drawn, from a parsed graph: the first node of each group decides.
+
+    The column is resolved the way the viewer resolves it (by id or title), so a column that only
+    looks like the named one is never read.
+    """
+    from gephi_mcp_viewer import resolve_column_key
+    key = resolve_column_key(graph, column)
     groups: dict[str, str] = {}
     for node in graph["nodes"]:
-        value = next((v for k, v in (node.get("attributes") or {}).items()
-                      if k.replace("_", "").replace(" ", "").lower() == wanted), None)
+        value = (node.get("attributes") or {}).get(key)
         if value is None or str(value) in groups:
             continue
         match = re.match(r"rgb\((\d+),\s*(\d+),\s*(\d+)\)", str(node.get("color") or ""))
@@ -3207,16 +3215,25 @@ async def _derive_partition_colours(column: str) -> dict[str, str] | None:
     return groups or None
 
 
-async def _resolved_legend_items(items: list[dict]) -> list[dict]:
+async def _resolved_legend_items(items: list[dict], graph: dict | None = None) -> list[dict]:
     """The legend items with each colour partition's swatches read back from the graph.
 
     Gephi assigns a palette itself when none is given and never reports which one, so the
     colours are read off the nodes. Every legend this server draws goes through here, so two
-    exports of the same session show the same entries.
+    exports of the same session show the same entries. Given a parsed `graph`, the swatches
+    come from it, and only its groups are listed: a file's legend then describes that file.
     """
     resolved = []
     for item in items:
-        if item.get("groups") or not (item["channel"].endswith("colour") and item.get("column")):
+        partition = item["channel"].endswith("colour") and item.get("column")
+        if graph is not None and partition:
+            drawn = _partition_colours(graph, item["column"]) or {}
+            kept = ({k: v for k, v in item["groups"].items() if k in drawn}
+                      if item.get("groups") else drawn)
+            resolved.append({**item, "groups": kept} if kept else
+                            {k: v for k, v in item.items() if k != "groups"})
+            continue
+        if item.get("groups") or not partition:
             resolved.append(item)
             continue
         groups = await _derive_partition_colours(item["column"])
@@ -3943,8 +3960,10 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     and click a node to see its ties and the columns you chose to share. Nothing loads from the
     network. Run a layout and apply colour and size first; the file shows them as they are.
 
+    `file` must be an absolute path (or start with ~), because this server writes it.
+
     What goes in is your choice, because the file outlives this conversation. Node ids never go
-    in. `columns` names the node columns whose values a reader may see (by id or title); with
+    in: a node with no label of its own is shown as "Node n". `columns` names the node columns whose values a reader may see (by id or title); with
     none, nodes show only their labels. `anonymous=true` replaces every label with "Node 1",
     "Node 2", ..., for networks whose labels are people's names. Edges carry only their ends,
     weight and colour. The result lists the columns written, so you can confirm what the file
@@ -3956,9 +3975,12 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     left out, and the result says so.
 
     Graphs over `max_nodes` (5,000) are refused unless `allow_trim=true`, which keeps the
-    highest-degree nodes and says on the page how much of the graph it shows.
+    highest-degree nodes and says on the page how much of the graph it shows. With a Gephi
+    filter on, the file holds what the filter leaves visible, and the page and `filter_warning`
+    say how much of the whole graph that is.
 
-    Returns {success, file, nodes, edges, columns, anonymous, trimmed, legend, legend_left_out}.
+    Returns {success, file, nodes, edges, columns, anonymous, trimmed, filtered, legend,
+    legend_left_out, filter_warning?}.
     The export is recorded in gephi_session_receipt.
     """
     from gephi_mcp_viewer import parse_gexf, resolve_column_key
@@ -3969,6 +3991,12 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
                              "layout, and what colour and size encode."})
     if max_nodes < 1:
         return fmt({"success": False, "error": "max_nodes must be at least 1."})
+    file = os.path.expanduser(file)
+    if not os.path.isabs(file):
+        # This server writes the file itself, so a relative path would land wherever the server
+        # happens to run, and the receipt could not say where the data went.
+        return fmt({"success": False,
+                    "error": f"file must be an absolute path (or start with ~): {file}"})
     fd, gexf_path = tempfile.mkstemp(suffix=".gexf")
     os.close(fd)
     try:
@@ -3984,6 +4012,17 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
                     "error": f"The graph has {graph['node_count_total']} nodes; the limit is "
                              f"{max_nodes}. Pass allow_trim=true to keep the {max_nodes} "
                              "highest-degree nodes, or raise max_nodes."})
+    # The plugin exports the graph a Gephi filter leaves visible, and says so; the page then
+    # states how much of the whole network it holds.
+    filter_warning = None
+    full_nodes, full_edges = exported.get("full_node_count"), exported.get("full_edge_count")
+    if (exported.get("filter_active") and exported.get("view", "visible") == "visible"
+            and isinstance(full_nodes, int) and isinstance(full_edges, int)):
+        graph.update(filtered=True, node_count_total=full_nodes, edge_count_total=full_edges)
+        filter_warning = (f"A filter is active in Gephi, so the map holds the "
+                          f"{len(graph['nodes'])} nodes it leaves visible, of {full_nodes} "
+                          "in the whole graph; the page says so. Reset the filter first to "
+                          "share the whole network.")
     try:
         payload = web_map.select(graph, columns=columns, anonymous=anonymous)
     except web_map.WebMapError as exc:
@@ -4000,7 +4039,7 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
             left_out.append(column)
     legend_svg = None
     if kept:
-        document = legend_document(await _resolved_legend_items(kept))
+        document = legend_document(await _resolved_legend_items(kept, graph))
         legend_svg = document.split("?>", 1)[1].strip() if document else None
     if left_out:
         legend_note = (f"Left out of the legend: the mapping on {', '.join(left_out)}, because "
@@ -4022,23 +4061,28 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     try:
         # Written beside the target and moved into place, so a reader never sees half a file.
         fd, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(page)
         try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(page)
             os.replace(temp, target)
         except OSError:
-            os.unlink(temp)
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
             raise
     except OSError as exc:
         return fmt({"success": False, "error": f"Could not write {file}: {exc}"})
 
     shown = payload["shown"]
     LEDGER.record("web_map", file=file, columns=payload["columns"], anonymous=anonymous,
-                  nodes=shown["nodes"], edges=shown["edges"], trimmed=shown["trimmed"])
-    return fmt({"success": True, "file": file, "nodes": shown["nodes"], "edges": shown["edges"],
-                "columns": payload["columns"], "anonymous": anonymous,
-                "trimmed": shown["trimmed"], "legend": legend_svg is not None,
-                "legend_left_out": legend_note})
+                  nodes=shown["nodes"], edges=shown["edges"], trimmed=shown["trimmed"],
+                  filtered=shown["filtered"])
+    result = {"success": True, "file": file, "nodes": shown["nodes"], "edges": shown["edges"],
+              "columns": payload["columns"], "anonymous": anonymous,
+              "trimmed": shown["trimmed"], "filtered": shown["filtered"],
+              "legend": legend_svg is not None, "legend_left_out": legend_note}
+    if filter_warning:
+        result["filter_warning"] = filter_warning
+    return fmt(result)
 
 
 # ─── Text ─────────────────────────────────────────────────────
