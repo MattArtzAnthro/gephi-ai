@@ -16,7 +16,7 @@ metadata:
 
 *Skill version 1.24.0. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
 
-You have access to 122 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; fully-qualified names may include a server namespace) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
+You have access to 123 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; fully-qualified names may include a server namespace) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
 
 Write for someone who has never used network software. The first time you use a technical term with the person, gloss it in a few words.
 
@@ -176,7 +176,7 @@ When a person is watching the Gephi window while you work (teaching, demos, pair
 - **Data tidying:** `gephi_add_column`, `gephi_batch_set_node_attributes`, `gephi_edit_column`, `gephi_column_value_frequencies`, `gephi_create_regex_column`, `gephi_detect_duplicates`, `gephi_merge_nodes`.
 - **Paths and time:** `gephi_find_shortest_path`, `gephi_get_timeline`, `gephi_set_time_from_columns`, `gephi_time_slice`.
 - **Import:** `gephi_import_file`, `gephi_import_gexf`, `gephi_import_graphml`, `gephi_import_csv`.
-- **Preview and export:** `gephi_get_preview_settings`, `gephi_set_preview_settings`, `gephi_export_png`, `gephi_export_svg`, `gephi_export_pdf`, `gephi_export_figure` (map and legend as one PDF and PNG), `gephi_export_legend`, `gephi_export_screenshot` (the live canvas as the person sees it, selection included), `gephi_export_gexf`, `gephi_export_graphml`, `gephi_export_csv`, `gephi_export` (any format by name, for UCINET or Pajek), `gephi_view_graph`, `gephi_session_receipt`.
+- **Preview and export:** `gephi_get_preview_settings`, `gephi_set_preview_settings`, `gephi_export_png`, `gephi_export_svg`, `gephi_export_pdf`, `gephi_export_figure` (map and legend as one PDF and PNG), `gephi_export_legend`, `gephi_export_screenshot` (the live canvas as the person sees it, selection included), `gephi_export_gexf`, `gephi_export_graphml`, `gephi_export_csv`, `gephi_export` (any format by name, for UCINET or Pajek), `gephi_view_graph`, `gephi_export_web_map` (an interactive page to share; ask which columns may go in, and whether names must come out), `gephi_session_receipt`.
 
 ## Live gotchas
 

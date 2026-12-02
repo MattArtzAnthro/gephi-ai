@@ -4,6 +4,8 @@ Spec: specs/shareable-map
 """
 
 import json
+import math
+import os
 
 import pytest
 
@@ -240,3 +242,188 @@ def test_an_export_is_kept_with_the_graph_it_showed():
     ledger.start_new_graph("gephi_import_file")
     assert ledger.receipt()["exports"] == []
     assert ledger.receipt()["earlier"][0]["exports"][0]["file"] == "/tmp/m.html"
+
+
+# ─── The tool ────────────────────────────────────────────────────────────────
+
+import random  # noqa: E402
+import time  # noqa: E402
+
+import gephi_mcp  # noqa: E402
+
+
+class FakeGephi:
+    """Stands in for the plugin's /export/gexf: a file export copies the fixture to the path,
+    an inline export returns it."""
+
+    def __init__(self, document):
+        self.document = document
+        self.calls = []
+
+    async def __call__(self, method, endpoint, params=None, json_data=None, timeout=None):
+        self.calls.append((method, endpoint, dict(json_data or {})))
+        if method == "POST" and endpoint == "/export/gexf":
+            if (json_data or {}).get("inline"):
+                return {"success": True, "content": self.document}
+            with open(json_data["file"], "w", encoding="utf-8") as fh:
+                fh.write(self.document)
+            return {"success": True, "file": json_data["file"]}
+        raise AssertionError(f"unexpected request {method} {endpoint}")
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeGephi(gexf(NODES, EDGES))
+    monkeypatch.setattr(gephi_mcp.gephi, "request", f)
+    gephi_mcp.LEDGER.reset()
+    return f
+
+
+async def export(**kw):
+    kw.setdefault("caption", "Who works with whom; ForceAtlas2.")
+    return json.loads(await gephi_mcp.gephi_export_web_map(**kw))
+
+
+async def test_r1_7_the_map_holds_what_a_gexf_export_holds(fake, tmp_path):
+    out = await export(file=str(tmp_path / "map.html"), columns=["group"])
+    assert out["success"] is True, out
+    map_call = fake.calls[0]
+    fake.calls.clear()
+    await gephi_mcp.gephi_export_gexf(file=str(tmp_path / "g.gexf"))
+    gexf_call = fake.calls[0]
+    assert (map_call[0], map_call[1], set(map_call[2])) == (gexf_call[0], gexf_call[1],
+                                                            set(gexf_call[2]))
+    data = embedded((tmp_path / "map.html").read_text(encoding="utf-8"))
+    parsed = parse_gexf(str(tmp_path / "g.gexf"), max_nodes=10**9)
+    assert sorted(n["l"] for n in data["nodes"]) == sorted(n["label"] for n in parsed["nodes"])
+    assert len(data["edges"]) == len(parsed["edges"])
+
+
+async def test_r3_7_the_result_lists_the_columns_written(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), columns=["Group"])
+    assert out["columns"] == ["group"]
+    assert (out["nodes"], out["edges"], out["anonymous"]) == (3, 2, False)
+
+
+async def test_r4_1_a_blank_caption_is_refused_before_gephi_is_asked(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), caption="  ")
+    assert out["success"] is False and "caption" in out["error"]
+    assert fake.calls == []
+    assert not (tmp_path / "m.html").exists()
+
+
+async def test_r1_6_a_failed_write_names_the_path_and_records_nothing(fake, tmp_path):
+    target = tmp_path / "taken"
+    target.mkdir()
+    (target / "keep").write_text("x")
+    out = await export(file=str(target), columns=None)
+    assert out["success"] is False
+    assert str(target) in out["error"]
+    assert gephi_mcp.LEDGER.receipt()["exports"] == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["taken"], "no temporary file left"
+
+
+async def test_r6_2_the_only_request_is_the_gexf_export(fake, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert {(m, e) for m, e, _ in fake.calls} == {("POST", "/export/gexf")}
+
+
+async def test_the_temporary_gexf_is_removed(fake, tmp_path):
+    await export(file=str(tmp_path / "m.html"))
+    temp = fake.calls[0][2]["file"]
+    assert not os.path.exists(temp)
+
+
+async def test_r6_1_a_written_map_is_on_the_receipt(fake, tmp_path):
+    path = str(tmp_path / "m.html")
+    await export(file=path, columns=["group"], anonymous=True)
+    assert gephi_mcp.LEDGER.receipt()["exports"] == [
+        {"operation": "web_map", "file": path, "columns": ["group"], "anonymous": True,
+         "nodes": 3, "edges": 2, "trimmed": False}]
+
+
+async def test_r4_3_the_legend_is_the_one_export_legend_draws(fake, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert out["legend"] is True and out["legend_left_out"] is None
+    await gephi_mcp.gephi_export_legend(file=str(tmp_path / "legend.svg"))
+    drawn = (tmp_path / "legend.svg").read_text(encoding="utf-8")
+    drawn = drawn.split("?>", 1)[1].strip()
+    legend = embedded((tmp_path / "m.html").read_text(encoding="utf-8"))["legend"]
+    assert legend.strip() == drawn
+    assert "north" in legend and "south" in legend
+
+
+async def test_r4_4_with_no_mapping_there_is_no_legend_and_the_result_says_why(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert out["legend"] is False
+    assert "no colour or size mapping" in out["legend_left_out"]
+    assert embedded((tmp_path / "m.html").read_text(encoding="utf-8"))["legend"] is None
+
+
+async def test_r4_5_a_mapping_on_an_unshared_column_is_left_out_and_named(fake, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_partition", column="notes")
+    gephi_mcp.LEDGER.record("edge_thickness_by_weight", column="weight")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert PRIVATE_NOTE not in html
+    assert "notes" in out["legend_left_out"]
+    legend = embedded(html)["legend"]
+    assert legend and "notes" not in legend and "weight" in legend
+
+
+def ring(n, extra):
+    """n nodes on a circle with a ring of edges plus `extra` random chords."""
+    rnd = random.Random(7)
+    nodes = [(f"v{i}", f"v{i}", round(100 * math.cos(i), 3), round(100 * math.sin(i), 3),
+              1 + i % 9, (i % 255, 80, 160), {"group": f"g{i % 7}", "notes": ""})
+             for i in range(n)]
+    edges = [(f"v{i}", f"v{(i + 1) % n}", 1, {}) for i in range(n)]
+    edges += [(f"v{rnd.randrange(n)}", f"v{rnd.randrange(n)}", 1, {}) for _ in range(extra)]
+    return nodes, edges
+
+
+async def test_r5_1_a_graph_over_the_limit_is_refused_with_both_numbers(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), max_nodes=2)
+    assert out["success"] is False
+    assert "3 nodes" in out["error"] and "2" in out["error"] and "allow_trim" in out["error"]
+    assert not (tmp_path / "m.html").exists()
+
+
+async def test_r5_2_trimming_when_allowed_keeps_the_highest_degree_nodes(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), max_nodes=2, allow_trim=True)
+    assert out["success"] is True and out["trimmed"] is True
+    data = embedded((tmp_path / "m.html").read_text(encoding="utf-8"))
+    labels = {n["l"] for n in data["nodes"]}
+    assert "Malik" in labels and len(labels) == 2
+    assert data["shown"]["total_nodes"] == 3
+
+
+async def test_r5_4_a_map_of_5000_nodes_and_20000_edges_is_written_within_10_seconds(
+        monkeypatch, tmp_path):
+    nodes, edges = ring(5000, 15000)
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, edges)))
+    start = time.perf_counter()
+    out = await export(file=str(tmp_path / "big.html"))
+    elapsed = time.perf_counter() - start
+    assert out["success"] is True and out["nodes"] == 5000 and out["edges"] == 20000
+    assert elapsed < 10, f"took {elapsed:.1f} s"
+
+
+async def test_a_failed_gexf_export_is_passed_on(monkeypatch, tmp_path):
+    async def failing(method, endpoint, params=None, json_data=None, timeout=None):
+        return {"success": False, "error": "Gephi is not responding"}
+    monkeypatch.setattr(gephi_mcp.gephi, "request", failing)
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out == {"success": False, "error": "Gephi is not responding"}
+
+
+async def test_a_refusal_from_select_is_an_error_result(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), columns=["nope"])
+    assert out["success"] is False and "nope" in out["error"]
+
+
+async def test_a_missing_folder_is_created(fake, tmp_path):
+    out = await export(file=str(tmp_path / "a" / "b" / "m.html"))
+    assert out["success"] is True and (tmp_path / "a" / "b" / "m.html").exists()

@@ -700,6 +700,12 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 - **Returns**: `{success, file, items}` or `{success: false, error}` when nothing has been mapped.
 - **Notes**: answers gephi/gephi#511: Gephi has never shipped a legend. It describes only what was applied through these tools; styling done by hand in the Gephi window is invisible to it, so it REFUSES rather than guessing. A legend guessed from an unknown appearance is worse in a published figure than no legend. Pair it with a PNG or PDF export.
 
+### gephi_export_web_map
+- **Method**: exports the graph as GEXF, then writes one self-contained HTML page with the vendored sigma.js viewer inlined. Nothing loads from the network, so the file opens offline in any browser.
+- **Params**: `{file: str, caption: str, columns?: list[str], anonymous?: bool, title?: str, max_nodes?: int (5000), allow_trim?: bool}`.
+- **Returns**: `{success, file, nodes, edges, columns, anonymous, trimmed, legend, legend_left_out}`.
+- **Notes**: for sharing a map with collaborators, participants or readers: they can pan, zoom, search labels, and click a node for its ties and shared columns. What goes in is chosen, because the file outlives the session. Node ids never go in. Only the node columns named in `columns` (by id or title) carry values. `anonymous` replaces every label with "Node 1", "Node 2", ... Edges carry only their ends, weight and colour. Read `columns` in the result back to the person before they send the file on. `caption` is required and shown on the page. The legend is `gephi_export_legend`'s, limited to mappings on shared columns and the edge weight; `legend_left_out` names any it dropped. Graphs over `max_nodes` are refused unless `allow_trim` keeps the highest-degree nodes, and then the page says how much it shows. Recorded under `exports` in `gephi_session_receipt`.
+
 ### gephi_export_figure
 - **Method**: exports the map, builds the key, and writes both as one figure: a PDF and a PNG at 300 dpi. Colour and size come from the mappings made through these tools; `partition_column` additionally reads each group's colour back off the graph, so a reopened project or a palette Gephi chose itself still gets a correct key.
 - **Params**: `{file: str, title: str, subtitle?: str, partition_column?: str, extra_channels?: list, notes?: list[str], detail_column?: str, width?: int, height?: int}`.
@@ -709,7 +715,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_session_receipt
 - **Method**: reports the mappings in force, the statistics run and their parameters, the layout and its settings, and the plugin and server versions.
 - **Params**: `{file?: str}`: writes JSON when given a path.
-- **Returns**: `{success, legend, statistics, layout, analyses, earlier, scope, versions: {server, plugin}, file?}`. `analyses` lists each `gephi_compare_partitions`, `gephi_community_stability` and `gephi_edge_sensitivity` run with its headline numbers.
+- **Returns**: `{success, legend, statistics, layout, analyses, exports, earlier, scope, versions: {server, plugin}, file?}`. `analyses` lists each `gephi_compare_partitions`, `gephi_community_stability` and `gephi_edge_sensitivity` run with its headline numbers; `exports` lists each `gephi_export_web_map` file with the columns it shares.
 - **Notes**: for a methods section. Gephi does not record which layout ran with which settings, so without this a figure cannot be explained or reproduced later. `scope` states the limit: work done by hand in the Gephi window is not visible here. When the graph on screen changes (an import, another workspace, a time slice), the record so far moves to `earlier` with `ended_by` saying why, and a new record starts; `earlier` never describes the graph on screen now. Renaming a workspace and saving the project keep the record.
 
 ## Import

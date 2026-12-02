@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 6
-- **Completed**: 3
-- **Remaining**: 3
-- **Progress**: 50%
+- **Completed**: 5
+- **Remaining**: 1
+- **Progress**: 83%
 
 ---
 
@@ -39,7 +39,7 @@ _Completed tasks are ticked in place below._
   - `_EXPORTS` in `session_ledger.py`, reported under `exports`
   - Requirements: [R6.1]
 
-- [ ] 4. `gephi_export_web_map`
+- [x] 4. `gephi_export_web_map`
   - Test first: tests/test_web_map.py::test_r1_7_the_map_holds_what_a_gexf_export_holds (fails: no tool yet)
   - Caption check before any request, GEXF to a temp file, size limit and trimming, atomic write
   - Legend filtered to included columns and the edge weight, with what was left out named
@@ -55,7 +55,7 @@ _Completed tasks are ticked in place below._
   - A gate test that imports the browser test module
   - Requirements: [R1.3], [R1.4], [R2.1], [R2.2], [R2.3], [R2.5], [R4.2], [R5.3]
 
-- [ ] 6. Documentation and counts
+- [x] 6. Documentation and counts
   - Test first: tests/test_repo_docs.py::test_every_registered_tool_is_documented_in_the_tool_reference (fails once the tool is registered and undocumented)
   - Both `tool-reference.md` copies, the skill's export guidance, README category counts, every stated tool count, CHANGELOG
   - Requirements: [R6.3]

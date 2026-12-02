@@ -17,7 +17,7 @@ Built for researchers working across network science and AI.
 <details>
 <summary>Full feature list</summary>
 
-- 122 tools covering the whole workflow: build, analyze, style, lay out, filter, and export
+- 123 tools covering the whole workflow: build, analyze, style, lay out, filter, and export
 - One-level undo: bulk removals, merges, extracts, and pruning filters snapshot the workspace first, so `gephi_undo` brings the graph back (single node or edge removals and column-writing filters do not; `gephi_snapshot` first)
 - Measured layout quality: the graph profile flags heavy-tailed weights and hub-and-spoke wiring before a layout runs, visual QA scores how well communities separate, and numerically exploded layouts are caught instead of exported
 - Interactive network view inside the chat (pan, zoom, hover, and click a node to ask about it)
@@ -185,7 +185,7 @@ The health check tells you when something is out of date, once for each installe
 
 The plugin's API listens on `127.0.0.1` only and refuses requests from browsers and from non-local host names. It has no authentication, so any program running under your account can use it. Do not expose port 8080.
 
-## Tools (122)
+## Tools (123)
 
 | Category | Count | Examples |
 |----------|-------|---------|
@@ -196,7 +196,7 @@ The plugin's API listens on `127.0.0.1` only and refuses requests from browsers 
 | Appearance | 11 | `gephi_color_by_partition`, `gephi_color_edges_by_partition`, `gephi_size_by_ranking`, `gephi_label_clusters` |
 | Filtering | 11 | `gephi_filter_by_degree`, `gephi_extract_backbone`, `gephi_list_filters`, `gephi_apply_filter` (any filter, by name), `gephi_apply_filters` (several combined) |
 | Attributes | 5 | `gephi_get_columns`, `gephi_set_node_attributes` |
-| Preview & Export | 14 | `gephi_export_png`, `gephi_export_screenshot` (live canvas capture), `gephi_export_gexf`, `gephi_export` (VNA, Pajek, DL, and more), `gephi_view_graph`, `gephi_export_legend`, `gephi_export_figure` (map and key as one PDF), `gephi_session_receipt` (how the figure was made) |
+| Preview & Export | 15 | `gephi_export_png`, `gephi_export_screenshot` (live canvas capture), `gephi_export_gexf`, `gephi_export` (VNA, Pajek, DL, and more), `gephi_view_graph`, `gephi_export_web_map` (an interactive map to share, offline), `gephi_export_legend`, `gephi_export_figure` (map and key as one PDF), `gephi_session_receipt` (how the figure was made) |
 | Data Laboratory | 5 | `gephi_column_value_frequencies`, `gephi_detect_duplicates`, `gephi_merge_nodes`, `gephi_create_regex_column`, `gephi_edit_column` |
 | Timeline | 3 | `gephi_get_timeline`, `gephi_set_time_from_columns` (time from start and end columns), `gephi_time_slice` (one period in its own workspace) |
 | Import | 4 | `gephi_import_file`, `gephi_import_gexf` |

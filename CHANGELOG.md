@@ -4,6 +4,19 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+### Added
+- **`gephi_export_web_map`: a map to share.** It writes the current map as one HTML file that
+  opens offline in any browser. A reader can pan, zoom, search labels, and click a node to see its
+  ties and the columns you chose to share, so collaborators, participants and readers of
+  supplementary materials can explore a network without Gephi. What goes in is your choice: node
+  ids never do, only the columns you name carry values, and `anonymous` replaces every label with
+  a number. The caption is required and shown on the page. The legend is `gephi_export_legend`'s,
+  limited to shared columns. Graphs over 5,000 nodes are refused unless you allow trimming to the
+  highest-degree nodes, and then the page says how much it shows. Each export is listed under
+  `exports` in `gephi_session_receipt`.
+
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 
 ### Added

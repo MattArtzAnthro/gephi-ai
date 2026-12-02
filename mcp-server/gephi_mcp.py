@@ -42,6 +42,7 @@ from pydantic import Field
 
 import gephi_mcp_viewer
 import text_network
+import web_map
 from bipartite import bipartite_positions, column_value, project_bipartite, split_modes
 from community_stability import consensus
 from edge_sensitivity import SensitivityError
@@ -3928,6 +3929,116 @@ async def gephi_view_graph(max_nodes: int = 1500, title: str = "Network view",
         content=[TextContent(type="text", text=summary)],
         structured_content=structured,
     )
+
+
+@_tool(name="gephi_export_web_map")
+async def gephi_export_web_map(file: str, caption: str, columns: list[str] | None = None,
+                               anonymous: bool = False, title: str = "Network map",
+                               max_nodes: int = web_map.DEFAULT_MAX_NODES,
+                               allow_trim: bool = False) -> str:
+    """Write the map as one HTML file anyone can open in a browser, offline, to explore it.
+
+    For sharing with collaborators, research participants, or readers of a paper's
+    supplementary materials: the reader can drag and scroll to move around, search node labels,
+    and click a node to see its ties and the columns you chose to share. Nothing loads from the
+    network. Run a layout and apply colour and size first; the file shows them as they are.
+
+    What goes in is your choice, because the file outlives this conversation. Node ids never go
+    in. `columns` names the node columns whose values a reader may see (by id or title); with
+    none, nodes show only their labels. `anonymous=true` replaces every label with "Node 1",
+    "Node 2", ..., for networks whose labels are people's names. Edges carry only their ends,
+    weight and colour. The result lists the columns written, so you can confirm what the file
+    shares before sending it on.
+
+    `caption` is required and shown on the page: what the nodes and ties are, the layout, and
+    what colour and size encode. The legend is the one gephi_export_legend draws, for mappings
+    on shared columns (and the edge weight) only; a mapping on a column you did not share is
+    left out, and the result says so.
+
+    Graphs over `max_nodes` (5,000) are refused unless `allow_trim=true`, which keeps the
+    highest-degree nodes and says on the page how much of the graph it shows.
+
+    Returns {success, file, nodes, edges, columns, anonymous, trimmed, legend, legend_left_out}.
+    The export is recorded in gephi_session_receipt.
+    """
+    from gephi_mcp_viewer import parse_gexf, resolve_column_key
+
+    if not caption or not caption.strip():
+        return fmt({"success": False,
+                    "error": "A shared map needs a caption: what the nodes and ties are, the "
+                             "layout, and what colour and size encode."})
+    if max_nodes < 1:
+        return fmt({"success": False, "error": "max_nodes must be at least 1."})
+    fd, gexf_path = tempfile.mkstemp(suffix=".gexf")
+    os.close(fd)
+    try:
+        exported = await _export_gexf_to_file(gexf_path)
+        if not exported.get("success", False):
+            return fmt(exported)
+        graph = parse_gexf(gexf_path, max_nodes=max_nodes if allow_trim else 10**9)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(gexf_path)
+    if not allow_trim and graph["node_count_total"] > max_nodes:
+        return fmt({"success": False,
+                    "error": f"The graph has {graph['node_count_total']} nodes; the limit is "
+                             f"{max_nodes}. Pass allow_trim=true to keep the {max_nodes} "
+                             "highest-degree nodes, or raise max_nodes."})
+    try:
+        payload = web_map.select(graph, columns=columns, anonymous=anonymous)
+    except web_map.WebMapError as exc:
+        return fmt({"success": False, "error": str(exc)})
+
+    shared = set(payload["columns"])
+    kept, left_out = [], []
+    for item in LEDGER.legend_items():
+        column = str(item.get("column") or "")
+        on_weight = item["channel"].startswith("edge") and column.strip().lower() == "weight"
+        if on_weight or resolve_column_key(graph, column) in shared:
+            kept.append(item)
+        else:
+            left_out.append(column)
+    legend_svg = None
+    if kept:
+        document = legend_document(await _resolved_legend_items(kept))
+        legend_svg = document.split("?>", 1)[1].strip() if document else None
+    if left_out:
+        legend_note = (f"Left out of the legend: the mapping on {', '.join(left_out)}, because "
+                       "that column is not shared in this map. Add it to `columns` to include "
+                       "its legend.")
+    elif not kept:
+        legend_note = ("There is no colour or size mapping recorded in this session, so the map "
+                       "has no legend. Styling done by hand in Gephi cannot be read back.")
+    else:
+        legend_note = None
+
+    try:
+        page = web_map.render(payload, title=title, caption=caption, legend_svg=legend_svg)
+    except web_map.WebMapError as exc:
+        return fmt({"success": False, "error": str(exc)})
+    if (problem := _make_output_folder(file)):
+        return fmt({"success": False, "error": problem})
+    target = Path(file)
+    try:
+        # Written beside the target and moved into place, so a reader never sees half a file.
+        fd, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(page)
+        try:
+            os.replace(temp, target)
+        except OSError:
+            os.unlink(temp)
+            raise
+    except OSError as exc:
+        return fmt({"success": False, "error": f"Could not write {file}: {exc}"})
+
+    shown = payload["shown"]
+    LEDGER.record("web_map", file=file, columns=payload["columns"], anonymous=anonymous,
+                  nodes=shown["nodes"], edges=shown["edges"], trimmed=shown["trimmed"])
+    return fmt({"success": True, "file": file, "nodes": shown["nodes"], "edges": shown["edges"],
+                "columns": payload["columns"], "anonymous": anonymous,
+                "trimmed": shown["trimmed"], "legend": legend_svg is not None,
+                "legend_left_out": legend_note})
 
 
 # ─── Text ─────────────────────────────────────────────────────
