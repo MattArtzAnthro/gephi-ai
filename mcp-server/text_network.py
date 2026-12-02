@@ -700,6 +700,8 @@ def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
         k = degree[node]
         if k <= 1:
             return 0.0  # only edge this node has; always significant
+        if not strength[node]:
+            return 1.0  # every tie on this node weighs nothing, so none stands out
         p = weight / strength[node]
         return (1 - p) ** (k - 1)
 

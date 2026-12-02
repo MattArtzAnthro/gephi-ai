@@ -172,6 +172,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - `gephi_visual_qa`'s median node size is the median. With an even number of nodes it reported
   the upper of the two middle sizes, so four nodes sized 10, 10, 30 and 30 read 30 where the
   median is 20.
+- `gephi_extract_backbone` refuses a graph with more edges than `max_edges`. It read the first
+  `max_edges` edges and pruned them, judging each tie against a total weight that left out the
+  unread ties on the same nodes, so it removed ties the filter keeps. It also refuses a negative
+  or non-numeric weight, which gave a share of weight outside 0 to 1, and no longer stops with
+  a division by zero on a node whose ties all weigh nothing: those ties are judged from their
+  other end.
 
 ### Changed
 

@@ -4406,6 +4406,10 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
     backbone); 0.05 and 0.01 are the values most commonly used in the
     disparity-filter literature. max_edges: safety cap on how many edges this
     will fetch/prune in one call; raise it deliberately rather than by default.
+    A graph with more edges than max_edges is refused, not pruned in part: each
+    tie is judged against the whole weight on its two nodes. Weights must be
+    zero or more; a negative weight is refused. Direction is ignored: a node's
+    total counts its ties in both directions (the undirected filter).
     The edges go in one request; a plugin without the bulk endpoint takes one
     request per edge, which is slow on a large graph.
     """
@@ -4415,6 +4419,22 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
     edges = edges_result.get("edges", [])
     if not edges:
         return fmt({"success": False, "error": "No edges found on the current graph."})
+    total = edges_result.get("total")
+    if isinstance(total, int) and total > len(edges):
+        return fmt({"success": False,
+                    "error": f"The graph has {total} edges and max_edges={max_edges} read "
+                             f"{len(edges)}. Each tie is judged against the whole weight on its "
+                             "two nodes, so a backbone from part of the edges would prune on the "
+                             f"wrong totals. Nothing was removed; set max_edges to {total} or "
+                             "more."})
+    for e in edges:
+        w = e.get("weight")
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or not math.isfinite(w) or w < 0:
+            return fmt({"success": False,
+                        "error": f"The edge {e.get('source')} to {e.get('target')} has weight "
+                                 f"{w!r}. The disparity filter reads a weight as a share of each "
+                                 "node's total, which needs weights of zero or more. Nothing was "
+                                 "removed."})
 
     backbone = text_network.extract_backbone(edges, alpha=alpha)
     kept_pairs = {(e["source"], e["target"]) for e in backbone["edges"]}

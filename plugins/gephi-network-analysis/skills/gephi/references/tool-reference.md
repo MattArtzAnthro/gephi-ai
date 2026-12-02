@@ -569,7 +569,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 
 ### gephi_extract_backbone
 - **Method**: fetches all edges (GET `/graph/edges`), computes the disparity filter (Serrano, Boguna, and Vespignani 2009) client-side, removes every non-surviving edge in one request (POST `/graph/edges/remove`; one POST `/graph/edge/remove` per edge on a plugin without it)
-- **Params**: `{alpha?: float (0.05), max_edges?: int (20000)}`. Lower alpha keeps fewer edges (stricter backbone); max_edges is a safety cap on how many edges this fetches/prunes in one call
+- **Params**: `{alpha?: float (0.05), max_edges?: int (20000)}`. Lower alpha keeps fewer edges (stricter backbone); max_edges is a safety cap on how many edges this fetches/prunes in one call. A graph with more edges than max_edges is refused, not pruned in part, because each tie is judged against the whole weight on its two nodes. Weights must be zero or more; a negative weight is refused. Direction is ignored: a node's total counts its ties in both directions
 - **Returns**: `{success, stats: {edges_kept, edges_removed, alpha}, edges_removed_from_graph}`
 - **Warning**: Destructive; takes an undo snapshot first (`gephi_undo` reverses it). Works on any weighted graph, not just text networks: a principled alternative to a flat `min_edge_weight` cutoff (edge significance is judged per-node, relative to that node's own weight distribution, not one global threshold). Recompute modularity/betweenness afterward if needed; existing values describe the pre-prune graph.
 
