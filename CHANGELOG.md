@@ -92,6 +92,23 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   one the survivor already has is dropped, and the reply counts `edges_moved` and
   `edges_dropped`. A merge that names fewer than two different nodes is refused; it used to
   replace the one node with an empty one. (Gephi plugin)
+- **The similarity layout gives the same positions every time.** On a graph with a connected
+  piece of more than 1,500 nodes the solver started from a random vector, so each run placed
+  the nodes slightly differently, and a graph with repeated eigenvalues (a ring, a star, a
+  grid) could come back turned or reshaped. The solver now starts from a vector hashed from the
+  node ids, and its own restarts are seeded.
+- **The order of nodes and edges no longer reaches the layout at all.** Two exports of the same
+  graph in different orders now get identical positions, to the last digit, on both bases. They
+  used to differ in the last digits, and on a graph with repeated eigenvalues in the whole
+  drawing. A repeated eigenvalue still has no single drawing: which one a graph gets follows
+  its node ids, so renaming nodes can turn it.
+- **A large ring or grid gets its true eigenvectors.** The Lanczos solver finds one eigenvector
+  per distinct eigenvalue, so the second copy of each repeated eigenvalue is now looked for
+  after the first solve.
+- **A similarity layout that cannot converge says so.** One shape is still slow: tens of
+  thousands of nodes in a well-knit core with long chains hanging off it. It is stopped after a
+  fixed number of solver restarts and returns an error that points to `basis="role"` or a force
+  layout.
 
 ### Changed
 
@@ -121,6 +138,19 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   graph edits, columns, filters, preview settings, exports and the server panel's start and stop.
   The coverage floors rise from 58% to 86% for lines and from 50% to 79% for branches, below the
   measured figures because CI measures them on Linux.
+- **The similarity layout draws a graph differently than before.** Making it reproducible (see
+  Fixed) changed which of the equally valid spectral drawings a graph gets, so a layout made
+  with an earlier version will not come back the same. The reading is unchanged: proximity
+  still means structurally close.
+- **The similarity layout is quick on large graphs.** 10,000 nodes and 50,000 edges took about
+  a minute and now take under a second; 50,000 nodes and 250,000 edges take a few seconds. The
+  former solver factorized the Laplacian of every large piece, which is quick for a tree or a
+  mesh and very slow for a well-knit graph. A large piece is now factorized only when that is
+  sure to be cheap (mostly hanging trees around a small core, or a narrow band such as a ring
+  or a mesh) and otherwise solved by Lanczos on the normalized adjacency matrix, which
+  factorizes nothing. Trees and meshes, which were already quick, take longer than before: at
+  50,000 nodes a tree takes about 0.8 seconds where it took 0.4, a mesh about 2 seconds where it
+  took 0.6.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

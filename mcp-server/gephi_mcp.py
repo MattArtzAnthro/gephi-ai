@@ -2010,6 +2010,16 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
     everything else into a corner; say so, and read the result alongside
     ForceAtlas 2 (or with projection="umap" when installed).
 
+    The base projections are reproducible: the same graph gets the same
+    positions on every run, in whatever order Gephi hands over its nodes and
+    edges. A piece with repeated eigenvalues (a ring, a star, a grid) has no
+    single spectral drawing; which one it gets follows the node ids, so it is
+    stable for a graph but can turn when nodes are renamed. About 10,000 nodes
+    and 50,000 edges take under a second, 50,000 and 250,000 a few seconds. One
+    shape is slow and can fail to converge: tens of thousands of nodes in a
+    well-knit core with long chains hanging off it. The tool then returns an
+    error that says so, and basis="role" or a force layout is the way on.
+
     IMPORTANT when presenting the default result: do not tell the person that
     nearby nodes "play the same role". Say that proximity means structurally
     close, which often means connected. Nodes this layout and ForceAtlas 2 place
