@@ -116,6 +116,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   release, so the health check said an update was waiting. It now says nothing about versions it
   cannot compare. The modularity guard still treats a Gephi whose version it cannot read as one
   without the convergence fix.
+- The unit tests no longer contact GitHub. `gephi_health_check` looks up the latest published
+  versions, and a test that called it without standing in for that lookup made a real request to
+  raw.githubusercontent.com. Every test now starts with the lookup switched off, and any name
+  lookup or connection that leaves the machine during a test is refused and fails that test,
+  even when the code under test swallows the refusal.
+
 ### Changed
 
 - The MCP server's tests now run 99.6% of its lines, up from 95.9%: tests for the requests each
