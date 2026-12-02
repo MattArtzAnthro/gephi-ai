@@ -309,3 +309,63 @@ def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any
         "swaps": {"burn_in": BURN_IN_PER_EDGE * edges, "between": BETWEEN_PER_EDGE * edges},
         "seed": seed,
     }
+
+
+# ─── The sentence ─────────────────────────────────────────────────────────────
+
+#: Above this share, a pattern is reported as within what chance produces.
+REPORT_SHARE = 0.05
+
+
+def _gloss(measure: str, value: float) -> str:
+    if measure == "ei":
+        return ("ties mostly inside groups" if value < 0 else
+                "ties mostly between groups" if value > 0 else
+                "as many ties between groups as inside them")
+    if measure == "assortativity":
+        return ("like tends to tie to like" if value > 0 else
+                "ties tend to join unlike nodes" if value < 0 else "no tendency either way")
+    return ""
+
+
+_NAMES = {"ei": "E-I index", "assortativity": "Assortativity",
+          "clustering": "Average clustering", "modularity": "Modularity"}
+
+
+def sentence(result: dict[str, Any]) -> str:
+    """The comparison in words: each measure, its chance range, the count, and the share.
+
+    A share above 0.05 is reported as within what chance produces, and never as a difference.
+    """
+    if "rewirings" in result:
+        n = result["rewirings"]
+        how = f"in {n:,} rewired graphs that keep every node's degree"
+        nothing = "within what rewiring that keeps every degree produces"
+        extreme = "as high"
+    else:
+        n = result["permutations"]
+        numeric = "ei" not in result["observed"]
+        how = (f"with the column's values shuffled across the nodes {n:,} times" if numeric else
+               f"with the group labels shuffled {n:,} times")
+        nothing = ("within what shuffled values produce" if numeric else
+                   "within what shuffled labels produce")
+        extreme = "as far from their mean"
+    parts = []
+    for measure, entry in result["chance"].items():
+        name = _NAMES[measure]
+        if entry["observed"] is None:
+            parts.append(f"{name} is undefined for this graph.")
+            continue
+        value = f"{name} {entry['observed']:.2f}"
+        gloss = _gloss(measure, entry["observed"])
+        if gloss:
+            value += f" ({gloss})"
+        k = round(entry["share"] * (n + 1)) - 1
+        spread = (f"95% of values fell between {entry['low']:.2f} and {entry['high']:.2f}, and "
+                  f"{k:,} of {n:,} were {extreme} (share {entry['share']:.3f})")
+        if entry["share"] > REPORT_SHARE:
+            parts.append(f"{value} is {nothing}: {how}, {spread}.")
+        else:
+            parts.append(f"{value}. {how[0].upper()}{how[1:]}, {spread}, so a value like this is "
+                         "unlikely from chance alone.")
+    return " ".join(parts)

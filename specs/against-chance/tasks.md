@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 2
-- **Remaining**: 3
-- **Progress**: 40%
+- **Completed**: 3
+- **Remaining**: 2
+- **Progress**: 60%
 
 ---
 
@@ -29,7 +29,7 @@ _Completed tasks are ticked in place below._
   - A chain of degree-preserving rewirings, directed and undirected; clustering and Louvain modularity against them
   - Requirements: [R3.1], [R3.2], [R3.3], [R3.4], [R3.5], [R3.6], [R3.7]
 
-- [ ] 3. The reporting sentence
+- [x] 3. The reporting sentence
   - Test first: tests/test_chance.py::test_r5_2_a_share_above_0_05_is_never_called_different_from_chance (fails: no sentence yet)
   - Requirements: [R5.1], [R5.2]
 

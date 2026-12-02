@@ -267,3 +267,66 @@ def test_r3_7_2000_nodes_and_10000_edges_are_compared_within_60_seconds():
     elapsed = time.perf_counter() - start
     assert out["rewirings"] == 20
     assert 5 * elapsed < 60, f"20 rewirings took {elapsed:.1f} s; 100 could take {5 * elapsed:.0f} s"
+
+
+# ─── R5.1, R5.2: the sentence ─────────────────────────────────────────────────
+
+def chance_entry(observed, share, low=-0.11, high=0.09, mean=0.0):
+    return {"observed": observed, "mean": mean, "low": low, "high": high, "share": share}
+
+
+def mixing_result(share, observed=-0.42):
+    return {"permutations": 1000, "observed": {"ei": observed, "assortativity": 0.3},
+            "chance": {"ei": chance_entry(observed, share),
+                       "assortativity": chance_entry(0.3, share)}}
+
+
+def test_r5_1_the_sentence_gives_the_value_the_range_and_the_count():
+    text = chance.sentence(mixing_result(1 / 1001))
+    assert "E-I index -0.42" in text
+    assert "-0.11" in text and "0.09" in text
+    assert "1,000" in text
+    assert "0.001" in text
+
+
+def test_r5_1_a_real_result_reads_as_its_numbers():
+    out = mix(graph(), GROUPS)
+    text = chance.sentence(out)
+    entry = out["chance"]["ei"]
+    assert f"{entry['observed']:.2f}" in text and f"{entry['low']:.2f}" in text
+    assert "1,000" in text
+
+
+@pytest.mark.parametrize("share", [0.3, 0.0501, 1.0])
+def test_r5_2_a_share_above_0_05_is_never_called_different_from_chance(share):
+    text = chance.sentence(mixing_result(share)).lower()
+    assert "within what shuffled labels produce" in text
+    for word in ("different", "unlikely", "significant", "beyond"):
+        assert word not in text
+
+
+def test_r5_2_a_share_of_0_05_or_less_says_shuffles_rarely_match_it():
+    text = chance.sentence(mixing_result(0.05)).lower()
+    assert "within what" not in text and "unlikely" in text
+
+
+def test_the_structure_sentence_names_rewiring_and_its_count():
+    entry = chance_entry(0.6, 1 / 101, low=0.05, high=0.12, mean=0.08)
+    result = {"rewirings": 100, "observed": {"clustering": 0.6, "modularity": 0.2},
+              "chance": {"clustering": entry,
+                         "modularity": chance_entry(0.2, 0.4, low=0.1, high=0.3, mean=0.2)}}
+    text = chance.sentence(result)
+    assert "Average clustering 0.60" in text and "100 rewired graphs" in text
+    assert "Modularity 0.20" in text and "within what rewiring" in text
+
+
+def test_an_undefined_measure_is_said_to_be_undefined():
+    result = mixing_result(0.01)
+    result["chance"]["assortativity"] = {k: None for k in result["chance"]["assortativity"]}
+    assert "Assortativity is undefined" in chance.sentence(result)
+
+
+def test_a_numeric_column_is_described_as_values_not_labels():
+    out = mix(graph(), {n: str(i) for i, n in enumerate(sorted(GROUPS))}, numeric=True)
+    text = chance.sentence(out)
+    assert "values" in text and "group labels" not in text
