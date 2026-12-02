@@ -82,6 +82,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   tool sends, refused outputs, steps that fail part-way, the colour key's sources, the comparison
   tools' refusals and the viewer's readers. The coverage floor rises from 91% to 98%, below the
   measured figure because CI measures it on Linux.
+- Faster server-side measures, each returning exactly what it returned before (checked against the
+  earlier code on random and edge-case graphs, to the last bit of every number):
+  - `gephi_compare_to_random` on 2,000 nodes and 10,000 ties with 20 rewirings takes 5.6 s where
+    it took 7.3 s (24% less; 29% less on a directed graph). Louvain keeps each node's weight
+    toward its neighbouring communities between visits when the weights are whole numbers, and
+    each rewired graph is measured from its list of ties without building a graph for it. A seed
+    gives the same rewirings, communities and chance values as before.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

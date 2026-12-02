@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import random
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import networkx as nx
@@ -289,13 +289,20 @@ def rewired(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[nx.G
     attempt leaves the graph as it was and still counts, which keeps the draw uniform over the
     graphs with these degrees. A graph where no attempt in the burn-in succeeds is refused.
     """
+    for chain in _rewirings(g, count, seed):
+        yield chain.graph()
+
+
+def _rewirings(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[_Chain]:
+    """The chain behind `rewired`, as it stands at each of the `count` graphs. It is one object
+    that moves on, so each state is to be measured before the next is asked for."""
     rng = seed if isinstance(seed, random.Random) else random.Random(seed)
     edges = g.number_of_edges()
     chain = _Chain(g)
     if not chain.attempt(BURN_IN_PER_EDGE * edges, rng):
         raise ChanceError(_UNREWIRABLE)
     for _ in range(count):
-        yield chain.graph()
+        yield chain
         chain.attempt(BETWEEN_PER_EDGE * edges, rng)
 
 
@@ -326,38 +333,53 @@ class _Chain:
     def attempt(self, attempts: int, rng: random.Random) -> int:
         """Make `attempts` swap attempts; return how many were made."""
         ties, adjacent, m, directed = self.ties, self.adjacent, len(self.ties), self.directed
+        # A tie is drawn as rng.randrange(m) draws it: random.Random takes the bits of m from
+        # getrandbits until they make a number below m. Taking them here saves two calls into
+        # randrange for every attempt; any other generator is asked through randrange itself.
+        bits = m.bit_length()
+        draw: Callable[[int], int] = (rng.getrandbits if type(rng) is random.Random
+                                      else lambda _bits: rng.randrange(m))
+        coin = rng.random
         made = 0
         for _ in range(attempts):
-            i, j = rng.randrange(m), rng.randrange(m)
+            i = draw(bits)
+            while i >= m:
+                i = draw(bits)
+            j = draw(bits)
+            while j >= m:
+                j = draw(bits)
             u, v = ties[i]
             x, y = ties[j]
             if directed:
                 # u -> v, x -> y become u -> y, x -> v. Drawing one tie twice gives u == x and
                 # v == y, so its new ties are the old ones, refused below as repeats.
-                if u == y or x == v or y in adjacent[u] or v in adjacent[x]:
+                beside_u, beside_x = adjacent[u], adjacent[x]
+                if u == y or x == v or y in beside_u or v in beside_x:
                     continue
-                adjacent[u].remove(v)
-                adjacent[x].remove(y)
-                adjacent[u].add(y)
-                adjacent[x].add(v)
+                beside_u.remove(v)
+                beside_x.remove(y)
+                beside_u.add(y)
+                beside_x.add(v)
                 ties[i], ties[j] = (u, y), (x, v)
             else:
-                if rng.random() < 0.5:
+                if coin() < 0.5:
                     u, v = v, u
-                if rng.random() < 0.5:
+                if coin() < 0.5:
                     x, y = y, x
                 # u == x or v == y would make a self-loop; a tie already there would repeat. Two
                 # draws of one tie always fail one of these, so they need no test of their own.
-                if u == x or v == y or x in adjacent[u] or y in adjacent[v]:
+                beside_u, beside_v = adjacent[u], adjacent[v]
+                if u == x or v == y or x in beside_u or y in beside_v:
                     continue
-                adjacent[u].remove(v)
-                adjacent[v].remove(u)
-                adjacent[x].remove(y)
-                adjacent[y].remove(x)
-                adjacent[u].add(x)
-                adjacent[x].add(u)
-                adjacent[v].add(y)
-                adjacent[y].add(v)
+                beside_x, beside_y = adjacent[x], adjacent[y]
+                beside_u.remove(v)
+                beside_v.remove(u)
+                beside_x.remove(y)
+                beside_y.remove(x)
+                beside_u.add(x)
+                beside_x.add(u)
+                beside_v.add(y)
+                beside_y.add(v)
                 ties[i], ties[j] = (u, x), (v, y)
             made += 1
         return made
@@ -368,14 +390,58 @@ class _Chain:
         h.add_edges_from((self.nodes[a], self.nodes[b]) for a, b in self.ties)
         return h
 
+    def matrix(self) -> sparse.csr_array:
+        """graph() as networkx's adjacency matrix: 1.0 for each tie, both ways if undirected."""
+        n = len(self.nodes)
+        start, end = zip(*self.ties, strict=True)
+        a = sparse.csr_array((np.ones(len(start)), (start, end)), shape=(n, n))
+        return a if self.directed else (a + a.T).tocsr()
 
-def _clustering(g: nx.Graph) -> float:
+    def rows(self) -> tuple[_Rows, _Rows]:
+        """graph() as Louvain reads it (see _rows), each node's ties in the order graph()'s
+        own edge listing would give them, without building the graph: that order decides which
+        of two equally good communities a node joins."""
+        n = len(self.nodes)
+        if self.directed:
+            # Ties leaving a node, in the order they were added; ties arriving, by the number
+            # of the node they leave.
+            out: _Rows = [{} for _ in range(n)]
+            for a, b in self.ties:
+                out[a][b] = 1
+            into: _Rows = [{} for _ in range(n)]
+            for a, row in enumerate(out):
+                for b in row:
+                    into[b][a] = 1
+            return out, into
+        # An undirected tie is listed once, under whichever end comes first among the nodes, so
+        # a node's row holds its lower-numbered neighbours in number order, then the
+        # higher-numbered ones in the order their ties were added.
+        higher: list[list[int]] = [[] for _ in range(n)]
+        for a, b in self.ties:
+            if a < b:
+                higher[a].append(b)
+            else:
+                higher[b].append(a)
+        lower: list[list[int]] = [[] for _ in range(n)]
+        for a, others in enumerate(higher):
+            for b in others:
+                lower[b].append(a)
+        both = [dict.fromkeys(lower[u] + higher[u], 1) for u in range(n)]
+        return both, both
+
+
+def _clustering(g: nx.Graph | _Chain) -> float:
     """Average clustering over every node, 0 for a node with fewer than two ties, as networkx's
     average_clustering counts it. From sparse matrices: twice a node's triangles is the sum of
     its row of (A @ A) * A. Directed, the ties each way are added first (a two-way tie is 2), and
-    the pairs a node's ties could close leave out its two-way ties and count each way."""
-    a = nx.to_scipy_sparse_array(g, weight=None, dtype=float, format="csr")
-    if g.is_directed():
+    the pairs a node's ties could close leave out its two-way ties and count each way. A rewired
+    graph arrives as its chain, whose ties make the same matrix without a graph in between."""
+    if isinstance(g, _Chain):
+        a, directed = g.matrix(), g.directed
+    else:
+        a = nx.to_scipy_sparse_array(g, weight=None, dtype=float, format="csr")
+        directed = g.is_directed()
+    if directed:
         two_way = np.asarray(a.multiply(a.T).sum(axis=1)).ravel()
         a = (a + a.T).tocsr()
         degree = np.asarray(a.sum(axis=1)).ravel()
@@ -388,8 +454,20 @@ def _clustering(g: nx.Graph) -> float:
     return float(local.mean())
 
 
-def _modularity(g: nx.Graph, rng: random.Random) -> float:
-    return float(nx.community.modularity(g, _louvain(g, rng)))
+def _modularity(g: nx.Graph | _Chain, rng: random.Random) -> float:
+    """Modularity of the Louvain communities, as networkx's modularity gives it. A rewired graph
+    arrives as its chain and is measured from the chain's ties: its ties all weigh 1, so the
+    counts networkx would add up are whole numbers, and the same sum comes from the rows Louvain
+    already holds without building a graph for networkx to read."""
+    if not isinstance(g, _Chain):
+        return float(nx.community.modularity(g, _louvain(g, rng)))
+    out, into = g.rows()
+    community = [0] * len(out)
+    for group, members in enumerate(_communities(out, into, g.directed, rng)):
+        for u in members:
+            community[u] = group
+    out_degree, in_degree = _degrees(out, into, g.directed)
+    return float(_level_modularity(out, community, out_degree, in_degree, g.directed))
 
 
 # ─── Louvain ──────────────────────────────────────────────────────────────────
@@ -413,17 +491,28 @@ def _louvain(g: nx.Graph, rng: random.Random) -> list[set[Any]]:
     nodes = list(g)
     if g.number_of_edges() == 0:
         return [{n} for n in nodes]
+    out, into = _rows(g, nodes)
+    return [{nodes[i] for i in group} for group in _communities(out, into, g.is_directed(), rng)]
+
+
+def _rows(g: nx.Graph, nodes: list[Any]) -> tuple[_Rows, _Rows]:
+    """The first level: each node's ties by the number of the node at the other end."""
     number = {n: i for i, n in enumerate(nodes)}
-    directed = g.is_directed()
     out: _Rows = [{} for _ in nodes]
-    into: _Rows = [{} for _ in nodes] if directed else out
+    into: _Rows = [{} for _ in nodes] if g.is_directed() else out
     for a, b, weight in g.edges(data="weight", default=1):
         out[number[a]][number[b]] = weight
         into[number[b]][number[a]] = weight
+    return out, into
+
+
+def _communities(out: _Rows, into: _Rows, directed: bool, rng: random.Random) -> list[list[int]]:
+    """Louvain on a first level that has at least one tie: the nodes of each community."""
+    n = len(out)
     out_degree, in_degree = _degrees(out, into, directed)
     m = sum(out_degree) if directed else sum(out_degree) / 2
-    members = [[i] for i in range(len(nodes))]
-    modularity = _level_modularity(out, list(range(len(nodes))), out_degree, in_degree, directed)
+    members = [[i] for i in range(n)]
+    modularity = _level_modularity(out, list(range(n)), out_degree, in_degree, directed)
     community, _ = _one_level(out, into, out_degree, in_degree, m, directed, rng)
     improved = True
     while improved:
@@ -436,7 +525,7 @@ def _louvain(g: nx.Graph, rng: random.Random) -> list[set[Any]]:
         out, into = _merged(out, community, len(members), directed)
         out_degree, in_degree = _degrees(out, into, directed)
         community, improved = _one_level(out, into, out_degree, in_degree, m, directed, rng)
-    return [{nodes[i] for i in group} for group in found]
+    return found
 
 
 def _degrees(out: _Rows, into: _Rows, directed: bool) -> tuple[list[Any], list[Any]]:
@@ -468,12 +557,17 @@ def _level_modularity(out: _Rows, community: list[int], out_degree: list[Any],
     return sum(inside[c] / m - leaving[c] * arriving[c] * norm for c in range(groups))
 
 
+#: Whole-number weights are added and taken away exactly while every sum stays below this.
+_EXACT_BELOW = 2.0 ** 52
+
+_Ties = list[list[tuple[int, Any]]]
+
+
 def _one_level(out: _Rows, into: _Rows, out_degree: list[Any], in_degree: list[Any], m: float,
                directed: bool, rng: random.Random) -> tuple[list[int], bool]:
     """Move each node to the neighbouring community that raises modularity most, round after
     round until no node moves. Returns each node's community and whether any node moved."""
     n = len(out)
-    community = list(range(n))
     if directed:
         gamma = 1.0
         both: _Rows = [{} for _ in range(n)]
@@ -487,9 +581,29 @@ def _one_level(out: _Rows, into: _Rows, out_degree: list[Any], in_degree: list[A
         gamma = 0.5
         neighbours = [[(v, weight) for v, weight in row.items() if v != u]
                       for u, row in enumerate(out)]
-    total_out, total_in = list(out_degree), list(in_degree)
     order = list(range(n))
     rng.shuffle(order)
+    moves = _moves_kept if _whole_numbers(neighbours) else _moves_summed
+    return moves(neighbours, out_degree, in_degree, m, gamma, directed, order)
+
+
+def _whole_numbers(neighbours: _Ties) -> bool:
+    """Whether every tie between two nodes weighs a whole number above 0, and all of them
+    together little enough that they add up to the same total in any order."""
+    weights = [weight for row in neighbours for _, weight in row]
+    try:
+        return (all(weight > 0 and weight == int(weight) for weight in set(weights))
+                and sum(weights) < _EXACT_BELOW)
+    except (OverflowError, TypeError, ValueError):  # infinite, or not a plain number
+        return False
+
+
+def _moves_summed(neighbours: _Ties, out_degree: list[Any], in_degree: list[Any], m: float,
+                  gamma: float, directed: bool, order: list[int]) -> tuple[list[int], bool]:
+    """The moves for any weights: each time a node is weighed, the weight of its ties to each
+    neighbouring community is added up afresh, in the order of its ties."""
+    community = list(range(len(neighbours)))
+    total_out, total_in = list(out_degree), list(in_degree)
     improved = False
     moves = 1
     while moves > 0:
@@ -525,6 +639,69 @@ def _one_level(out: _Rows, into: _Rows, out_degree: list[Any], in_degree: list[A
                 community[u] = best
                 improved = True
                 moves += 1
+    return community, improved
+
+
+def _moves_kept(neighbours: _Ties, out_degree: list[Any], in_degree: list[Any], m: float,
+                gamma: float, directed: bool, order: list[int]) -> tuple[list[int], bool]:
+    """The same moves as _moves_summed, for whole-number weights.
+
+    Adding up a node's ties to each neighbouring community every time it is weighed is most of
+    Louvain's time. Whole numbers add up to the same total in any order, so each node's totals
+    are kept from one weighing to the next and corrected when a neighbour moves: the moving
+    node's weight comes off its neighbours' totals for the community it leaves and goes onto
+    their totals for the one it joins. The gains are then the same numbers, and the community
+    chosen is the first with the largest gain in the order of the node's ties, as before; that
+    order is only read when two communities tie.
+    """
+    community = list(range(len(neighbours)))
+    total_out, total_in = list(out_degree), list(in_degree)
+    # tied[u]: the weight of u's ties to each community that holds a neighbour of u.
+    tied: list[dict[int, float]] = [{v: 0.0 + weight for v, weight in row} for row in neighbours]
+    improved = False
+    moves = 1
+    while moves > 0:
+        moves = 0
+        for u in order:
+            here = community[u]
+            weights = tied[u]
+            leaving = out_degree[u]
+            total_out[here] -= leaving
+            if directed:
+                arriving = in_degree[u]
+                total_in[here] -= arriving
+                best_gain = (weights[here] if here in weights else 0.0) * m - gamma * (
+                    leaving * total_in[here] + arriving * total_out[here])
+                gains = [weight * m - gamma * (leaving * total_in[c] + arriving * total_out[c])
+                         for c, weight in weights.items()]
+            else:
+                best_gain = (weights[here] if here in weights else 0.0) * m - gamma * (
+                    total_out[here] * leaving)
+                gains = [weight * m - gamma * (total_out[c] * leaving)
+                         for c, weight in weights.items()]
+            best = here
+            largest = max(gains, default=best_gain)
+            if largest > best_gain:
+                if gains.count(largest) == 1:
+                    best = list(weights)[gains.index(largest)]
+                else:
+                    ahead = {c for c, gain in zip(weights, gains, strict=True) if gain == largest}
+                    best = next(c for c in (community[v] for v, _ in neighbours[u]) if c in ahead)
+            if directed:
+                total_in[best] += arriving
+            total_out[best] += leaving
+            if best != here:
+                community[u] = best
+                improved = True
+                moves += 1
+                for v, weight in neighbours[u]:
+                    beside = tied[v]
+                    left = beside[here] - weight
+                    if left:
+                        beside[here] = left
+                    else:
+                        del beside[here]
+                    beside[best] = (beside[best] if best in beside else 0.0) + weight
     return community, improved
 
 
@@ -572,9 +749,9 @@ def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any
     rng = random.Random(seed)
     observed = {"clustering": _clustering(g), "modularity": _modularity(g, rng)}
     clustering, modularity = [], []
-    for h in rewired(g, rewirings, rng):
-        clustering.append(_clustering(h))
-        modularity.append(_modularity(h, rng))
+    for chain in _rewirings(g, rewirings, rng):
+        clustering.append(_clustering(chain))
+        modularity.append(_modularity(chain, rng))
     edges = g.number_of_edges()
     return {
         "graph": {"nodes": g.number_of_nodes(), "ties": edges, "directed": g.is_directed()},

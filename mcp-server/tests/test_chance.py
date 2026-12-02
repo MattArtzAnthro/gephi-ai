@@ -882,3 +882,153 @@ def test_r3_5_a_level_s_modularity_is_networkx_modularity_of_that_partition(dire
         expected = nx.community.modularity(g, groups)
         found = chance._level_modularity(out, partition, out_degree, in_degree, directed)
         assert found == pytest.approx(expected, abs=1e-12), partition[:10]
+
+
+# ─── The faster paths give what the plain ones give ───────────────────────────
+
+def weighted_cases(directed):
+    """Graphs whose ties weigh whole numbers above 0, where Louvain keeps each node's totals."""
+    yield random_graph(60, 150, seed=50, directed=directed)
+    yield random_graph(40, 400, seed=51, directed=directed)
+    yield planted_groups(6, 12, 0.6, 0.02, seed=52, directed=directed)
+    for seed, weights in ((53, [1, 2, 3, 4, 5]), (54, [1.0, 2.0, 7.0]), (55, [True, 2, 3.0])):
+        g = planted_groups(5, 10, 0.5, 0.05, seed=seed, directed=directed)
+        rnd = random.Random(seed)
+        for _, _, data in g.edges(data=True):
+            data["weight"] = rnd.choice(weights)
+        g.add_edge("n1", "n1")
+        g.add_edge("n7", "n7", weight=0.5)   # a tie to itself is no neighbour; any weight will do
+        yield g
+    # Every node ties to the same few hubs with one weight, so communities tie on gain and the
+    # order of a node's ties decides.
+    yield graph([(f"leaf{i}", hub) for i in range(12) for hub in ("h1", "h2", "h3")],
+                directed=directed)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_kept_totals_make_the_moves_that_totals_added_up_afresh_make(directed, monkeypatch):
+    """Louvain on whole-number weights keeps each node's totals between weighings. It must find
+    what adding them up afresh finds: the same communities in the same order, with the same
+    draws."""
+    kept_calls = []
+    kept = chance._moves_kept
+    monkeypatch.setattr(chance, "_moves_kept",
+                        lambda *args: kept_calls.append(1) or kept(*args))
+    merged = 0
+    for case, g in enumerate(weighted_cases(directed)):
+        for seed in range(5):
+            fast_rng, plain_rng = random.Random(seed), random.Random(seed)
+            before = len(kept_calls)
+            fast = chance._louvain(g, fast_rng)
+            assert len(kept_calls) > before, (case, seed)
+            with monkeypatch.context() as patch:
+                patch.setattr(chance, "_whole_numbers", lambda neighbours: False)
+                calls = len(kept_calls)
+                plain = chance._louvain(g, plain_rng)
+                assert len(kept_calls) == calls
+            assert fast == plain, (case, seed)
+            assert fast_rng.getstate() == plain_rng.getstate(), (case, seed)
+            merged += any(len(group) > 1 for group in fast) and len(fast) > 1
+    assert merged >= 30   # the comparison is of real partitions, not of every node alone
+
+
+def test_two_communities_tied_on_gain_go_to_the_one_met_first_among_the_node_s_ties():
+    """With kept totals a node's communities are no longer in the order of its ties, so a tie on
+    gain is settled by reading that order. networkx is the reference."""
+    g = graph([(f"leaf{i}", hub) for i in range(12) for hub in ("h1", "h2", "h3")])
+    for seed in range(20):
+        expected = nx.community.louvain_communities(g, seed=random.Random(seed))
+        found = chance._louvain(g, random.Random(seed))
+        assert sorted(map(sorted, found)) == sorted(map(sorted, expected)), seed
+
+
+@pytest.mark.parametrize("weights, whole", [
+    ([1, 2, 3], True), ([1.0, 4.0], True), ([True, 2], True),
+    ([1, 0.5], False), ([1, 0], False), ([2, -1], False),
+    ([1, float("nan")], False), ([1, float("inf")], False),
+    ([1, 2 ** 52], False),          # too large for sums to stay exact
+    ([1, "2"], False), ([1, [2]], False),
+])
+def test_only_whole_weights_above_zero_that_add_up_exactly_keep_their_totals(weights, whole):
+    neighbours = [[(1, weight) for weight in weights], []]
+    assert chance._whole_numbers(neighbours) is whole
+
+
+@pytest.mark.parametrize("weight", [0.5, 0, -1, 2.5])
+@pytest.mark.parametrize("directed", [False, True])
+def test_other_weights_are_added_up_afresh_as_before(weight, directed, monkeypatch):
+    monkeypatch.setattr(chance, "_moves_kept", lambda *args: pytest.fail("kept totals used"))
+    g = planted_groups(4, 8, 0.6, 0.05, seed=56, directed=directed)
+    # A tie with no tie back, so that its weight is the whole weight between its two nodes.
+    a, b = next((a, b) for a, b in g.edges() if not (directed and g.has_edge(b, a)))
+    g[a][b]["weight"] = weight
+    out, into = chance._rows(g, list(g))
+    out_degree, in_degree = chance._degrees(out, into, directed)
+    m = sum(out_degree) if directed else sum(out_degree) / 2
+    community, improved = chance._one_level(out, into, out_degree, in_degree, m, directed,
+                                            random.Random(1))
+    assert improved and 1 < len(set(community)) < len(community)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_a_rewired_graph_is_measured_from_its_ties_as_from_the_graph_itself(directed):
+    """structure() measures each rewired graph from the chain's list of ties. The rows Louvain
+    reads, the clustering and the modularity must be those of the graph the chain stands for,
+    to the last bit, with the same draws."""
+    for case, g in enumerate([random_graph(40, 120, seed=60, directed=directed),
+                              random_graph(200, 700, seed=61, directed=directed),
+                              planted_groups(4, 10, 0.6, 0.05, seed=62, directed=directed)]):
+        for state, chain in enumerate(chance._rewirings(g, 4, seed=63)):
+            h = chain.graph()
+            from_graph = chance._rows(h, list(h))
+            from_ties = chain.rows()
+            for a, b in zip(from_graph, from_ties, strict=True):
+                # The order of each row matters: it settles ties between communities.
+                assert [list(row.items()) for row in a] == [list(row.items()) for row in b]
+            assert (from_ties[0] is from_ties[1]) is not directed
+            assert chance._clustering(chain) == chance._clustering(h), (case, state)
+            assert chance._clustering(h) > 0 or case == 0
+            mine, reference = random.Random(state), random.Random(state)
+            expected = float(nx.community.modularity(
+                h, nx.community.louvain_communities(h, seed=reference)))
+            assert chance._modularity(chain, mine) == expected, (case, state)
+            assert expected > 0
+            assert mine.getstate() == reference.getstate(), (case, state)
+
+
+RING = [(i, (i + 1) % 8) for i in range(8)] + [(0, 4), (2, 6)]
+
+
+@pytest.mark.parametrize("directed, expected", [
+    (False, [[(0, 2), (0, 7), (0, 4), (1, 3), (1, 4), (2, 5), (2, 6), (3, 5), (4, 6), (6, 7)],
+             [(0, 1), (0, 6), (0, 7), (1, 3), (2, 3), (2, 5), (2, 6), (4, 6), (4, 7), (4, 5)]]),
+    (True, [[(0, 4), (0, 1), (1, 7), (2, 0), (2, 4), (3, 6), (4, 3), (5, 6), (6, 5), (7, 2)],
+            [(0, 7), (0, 6), (1, 2), (2, 0), (2, 4), (3, 6), (4, 3), (5, 4), (6, 5), (7, 1)]]),
+])
+def test_r2_5_a_seed_rewires_to_the_graphs_it_always_has(directed, expected):
+    """The swaps a seed makes are part of a reported result: the graphs below are the ones seed
+    11 gave before ties were drawn straight from the generator's bits."""
+    g = nx.DiGraph() if directed else nx.Graph()
+    g.add_nodes_from(range(8))
+    g.add_edges_from(RING)
+    assert [list(h.edges()) for h in chance.rewired(g, 2, seed=11)] == expected
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("ties", [2, 3, 4, 5, 8, 9, 31, 32, 33, 300])
+def test_ties_drawn_from_the_generator_s_bits_are_the_ties_randrange_draws(directed, ties):
+    """For random.Random the swap loop takes a tie's number from getrandbits, as randrange
+    does. A subclass is asked through randrange itself, so the two must rewire alike and leave
+    the generator at the same place, whatever the number of ties (powers of two included)."""
+
+    class Subclass(random.Random):
+        pass
+
+    g = nx.DiGraph() if directed else nx.Graph()
+    g.add_edges_from((2 * i, 2 * i + 1) for i in range(ties))   # every swap is possible
+    quick, through_randrange = random.Random(ties), Subclass(ties)
+    a = [list(h.edges()) for h in chance.rewired(g, 3, seed=quick)]
+    b = [list(h.edges()) for h in chance.rewired(g, 3, seed=through_randrange)]
+    assert a == b
+    assert a[0] != list(g.edges())
+    assert quick.getstate() == through_randrange.getstate()
