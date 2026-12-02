@@ -199,3 +199,26 @@ def test_pdf_pages_are_us_letter_turned_to_fit_each_page(tmp_path):
     sizes = [(round(float(w)), round(float(h))) for w, h in boxes]
     assert sizes == [(792, 612), (612, 792)]
     assert Image.open(written["png"]).size == (3000, 1800)
+
+
+def test_a_ranking_colour_is_drawn_as_a_gradient_from_low_to_high():
+    """A ranking's key is a bar from the low colour to the high one, with no swatch per value."""
+    from PIL import Image
+
+    import figure
+
+    canvas = Image.new("RGB", (700, 400), (255, 255, 255))
+    figure._draw_legend(canvas, 20, 20, 600,
+                        [{"channel": "node colour", "column": "Degree",
+                          "palette": ["#0000ff", "#ff0000"]}], [])
+    colours = {canvas.getpixel((x, y)) for x in range(700) for y in range(400)}
+    assert (0, 0, 255) in colours and (255, 0, 0) in colours
+    assert figure._legend_height([{"channel": "c", "palette": ["#000000", "#ffffff"]}], []) > \
+        figure._legend_height([{"channel": "c"}], [])
+
+
+def test_a_colour_that_is_not_hex_draws_grey():
+    import figure
+
+    assert figure._rgb("red") == (153, 153, 153) and figure._rgb("#zz0000") == (153, 153, 153)
+    assert figure._rgb("#0a0b0c") == (10, 11, 12)

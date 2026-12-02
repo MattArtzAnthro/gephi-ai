@@ -862,3 +862,29 @@ async def test_r3_5_an_anonymous_file_holds_no_trace_of_any_label_or_id(monkeypa
     html = (tmp_path / "m.html").read_text(encoding="utf-8")
     assert out["success"] is True and out["legend"] is True
     assert "SENTINEL-ID" not in html and "SENTINEL-LABEL" not in html
+
+
+async def test_r4_5_an_edge_colour_legend_is_left_out_because_edge_columns_are_not_shared(
+        fake, tmp_path):
+    """Its groups would name an edge column's values, and the map shares only edges' ends."""
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="said")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert PRIVATE_EDGE not in html
+    assert out["legend"] is False
+    assert "said" in out["legend_left_out"] and "edge column" in out["legend_left_out"]
+    assert "Add it to `columns`" not in out["legend_left_out"]
+
+
+async def test_r4_5_an_edge_colour_legend_stays_out_when_a_node_column_shares_its_name(
+        monkeypatch, tmp_path):
+    nodes = [("a", "Ann", 0, 0, 10, (200, 0, 0), {"group": "north"}),
+             ("b", "Ben", 10, 5, 20, (0, 0, 200), {"group": "south"})]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(
+        nodes, [("a", "b", 1, {"group": PRIVATE_EDGE})], node_attrs=("group",),
+        edge_attrs=("group",))))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="group")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"])
+    assert PRIVATE_EDGE not in (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert "edge column" in out["legend_left_out"]

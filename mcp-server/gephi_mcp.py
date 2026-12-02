@@ -1641,9 +1641,11 @@ async def gephi_color_edges_by_partition(column: str,
     default edge-styling advice: on a dense graph, per-source edge coloring
     usually reads as noise (see the text-network guidance), but coloring by a
     small set of relationship TYPES is exactly when edge color earns its keep.
+    gephi_export_legend keys it, reading each group's colour back from the edges.
     """
-    return fmt(await gephi.request("POST", "/appearance/edge/partition-color",
-                                   json_data=_body(column=column, colors=colors)))
+    return _fmt_styled(await gephi.request("POST", "/appearance/edge/partition-color",
+                                           json_data=_body(column=column, colors=colors)),
+                       "color_edges_by_partition", column=column)
 
 @_tool(name="gephi_color_by_ranking")
 async def gephi_color_by_ranking(column: str,
@@ -1651,14 +1653,22 @@ async def gephi_color_by_ranking(column: str,
                                  r_max: int = 255, g_max: int = 0, b_max: int = 0) -> str:
     """Color nodes by a numeric attribute using a gradient from (r/g/b)_min to (r/g/b)_max.
 
-    Works with degree, betweenness, pagerank, etc. column may be the id or the title shown
-    in Gephi. With plugin 1.4.0+, Gephi's Appearance panel is set to the same ranking and
+    Works with degree, betweenness, pagerank, etc. The legend keys it as a bar from the low
+    colour to the high one. column may be the id or the title shown in Gephi. With plugin 1.4.0+, Gephi's Appearance panel is set to the same ranking and
     colors (appearance_panel says whether it was).
     """
-    return fmt(await gephi.request("POST", "/appearance/ranking/color",
-                                   json_data={"column": column,
-                                              "r_min": r_min, "g_min": g_min, "b_min": b_min,
-                                              "r_max": r_max, "g_max": g_max, "b_max": b_max}))
+    return _fmt_styled(await gephi.request("POST", "/appearance/ranking/color",
+                                           json_data={"column": column, "r_min": r_min,
+                                                      "g_min": g_min, "b_min": b_min,
+                                                      "r_max": r_max, "g_max": g_max,
+                                                      "b_max": b_max}),
+                       "color_by_ranking", column=column,
+                       palette=[_hex(r_min, g_min, b_min), _hex(r_max, g_max, b_max)])
+
+
+def _hex(r: int, g: int, b: int) -> str:
+    """#rrggbb for a colour given as 0-255 channels, each held to that range."""
+    return "#" + "".join(f"{max(0, min(255, int(v))):02x}" for v in (r, g, b))
 
 @_tool(name="gephi_size_by_ranking")
 async def gephi_size_by_ranking(column: str, min_size: float = 10, max_size: float = 100,
@@ -3151,10 +3161,14 @@ async def gephi_clear_graph() -> str:
 async def gephi_edge_thickness_by_weight(min_thickness: float = 1, max_thickness: float = 5) -> str:
     """Draw each edge's thickness in proportion to its weight, so heavier ties stand out in the
     view and in exports. Changes only how edges are drawn, not the data. Check the weights
-    mean strength first (gephi_profile_graph reports heavy-tailed weights).
+    mean strength first (gephi_profile_graph reports heavy-tailed weights). The legend keys it
+    as edge width on the weights.
     """
-    return fmt(await gephi.request("POST", "/appearance/edge/thickness-by-weight",
-                                   json_data={"min_thickness": min_thickness, "max_thickness": max_thickness}))
+    return _fmt_styled(await gephi.request("POST", "/appearance/edge/thickness-by-weight",
+                                           json_data={"min_thickness": min_thickness,
+                                                      "max_thickness": max_thickness}),
+                       "edge_thickness_by_weight", column="weight",
+                       min_thickness=min_thickness, max_thickness=max_thickness)
 
 
 # ─── Preview ─────────────────────────────────────────────────
@@ -3184,7 +3198,7 @@ async def gephi_set_preview_settings(settings: dict[str, Any]) -> str:
 
 # ─── Export ──────────────────────────────────────────────────
 
-async def _derive_partition_colours(column: str) -> dict[str, str] | None:
+async def _derive_partition_colours(column: str, edges: bool = False) -> dict[str, str] | None:
     """Read the colour each group actually carries, from the graph rather than from assumption.
 
     When no palette is passed, Gephi assigns one and never reports it back, so the mapping is
@@ -3195,27 +3209,34 @@ async def _derive_partition_colours(column: str) -> dict[str, str] | None:
     if not (isinstance(exported, dict) and exported.get("success") and exported.get("content")):
         return None
     from gephi_mcp_viewer import parse_gexf
-    return _partition_colours(parse_gexf(exported["content"], max_nodes=10**9), column)
+    return _partition_colours(parse_gexf(exported["content"], max_nodes=10**9), column, edges)
 
 
-def _partition_colours(graph: dict, column: str) -> dict[str, str] | None:
-    """Each group's colour as drawn, from a parsed graph: the first node of each group decides.
+def _partition_colours(graph: dict, column: str, edges: bool = False) -> dict[str, str] | None:
+    """Each group's colour as drawn, from a parsed graph: the first node (or edge, with `edges`)
+    of each group decides.
 
     The column is resolved the way the viewer resolves it (by id or title), so a column that only
     looks like the named one is never read.
     """
     from gephi_mcp_viewer import resolve_column_key
-    key = resolve_column_key(graph, column)
+    key = resolve_column_key(graph, column, edges=edges)
     groups: dict[str, str] = {}
-    for node in graph["nodes"]:
-        value = (node.get("attributes") or {}).get(key)
+    for item in graph["edges" if edges else "nodes"]:
+        value = (item.get("attributes") or {}).get(key)
         if value is None or str(value) in groups:
             continue
-        match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", str(node.get("color") or ""))
+        match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", str(item.get("color") or ""))
         if match:
             r, g, b = (int(v) for v in match.groups())
             groups[str(value)] = f"#{r:02x}{g:02x}{b:02x}"
     return groups or None
+
+
+def _is_partition(item: dict) -> bool:
+    """A colour mapping by groups, whose swatches are read back: not a ranking's gradient."""
+    return (item["channel"] in ("node colour", "edge colour") and bool(item.get("column"))
+            and not item.get("palette"))
 
 
 async def _resolved_legend_items(items: list[dict], graph: dict | None = None) -> list[dict]:
@@ -3228,9 +3249,10 @@ async def _resolved_legend_items(items: list[dict], graph: dict | None = None) -
     """
     resolved = []
     for item in items:
-        partition = item["channel"].endswith("colour") and item.get("column")
+        partition = _is_partition(item)
+        edges = item["channel"] == "edge colour"
         if graph is not None and partition:
-            drawn = _partition_colours(graph, item["column"]) or {}
+            drawn = _partition_colours(graph, item["column"], edges) or {}
             kept = ({k: v for k, v in item["groups"].items() if k in drawn}
                       if item.get("groups") else drawn)
             resolved.append({**item, "groups": kept} if kept else
@@ -3239,7 +3261,7 @@ async def _resolved_legend_items(items: list[dict], graph: dict | None = None) -
         if item.get("groups") or not partition:
             resolved.append(item)
             continue
-        groups = await _derive_partition_colours(item["column"])
+        groups = await _derive_partition_colours(item["column"], edges)
         resolved.append({**item, "groups": groups} if groups else item)
     return resolved
 
@@ -3350,28 +3372,14 @@ async def gephi_export_figure(
     if isinstance(gexf, dict) and gexf.get("success") and gexf.get("content"):
         graph = parse_gexf(gexf["content"], max_nodes=10**9)
 
-    def colours_for(column: str) -> dict[str, str] | None:
-        if not graph:
-            return None
-        wanted = column.replace("_", "").replace(" ", "").lower()
-        found: dict[str, str] = {}
-        for node in graph["nodes"]:
-            value = next((v for k, v in (node.get("attributes") or {}).items()
-                          if k.replace("_", "").replace(" ", "").lower() == wanted), None)
-            if value is None or str(value) in found:
-                continue
-            match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", str(node.get("color") or ""))
-            if match:
-                r, g, b = (int(v) for v in match.groups())
-                found[str(value)] = f"#{r:02x}{g:02x}{b:02x}"
-        return found or None
+    def colours_for(column: str, edges: bool = False) -> dict[str, str] | None:
+        return _partition_colours(graph, column, edges) if graph else None
 
     channels: list[dict] = []
     for item in LEDGER.legend_items():
         entry = dict(item)
-        if (entry["channel"].endswith("colour") and entry.get("column")
-                and not entry.get("groups")):
-            derived = colours_for(entry["column"])
+        if _is_partition(entry) and not entry.get("groups"):
+            derived = colours_for(entry["column"], entry["channel"] == "edge colour")
             if derived:
                 entry["groups"] = derived
         channels.append(entry)
@@ -3435,7 +3443,7 @@ async def gephi_export_figure(
         return fmt({"success": False, "error": f"Could not write {base}: {exc}"})
 
     result = {"success": True, **written,
-              "channels": [{k: v for k, v in c.items() if k != "palette"} for c in channels],
+              "channels": channels,
               "notes": notes}
     if warnings:
         result["warnings"] = warnings
@@ -4043,11 +4051,16 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
         return fmt({"success": False, "error": str(exc)})
 
     shared = set(payload["columns"])
-    kept, left_out = [], []
+    kept, left_out, edge_left_out = [], [], []
     for item in LEDGER.legend_items():
         column = str(item.get("column") or "")
         on_weight = item["channel"].startswith("edge") and column.strip().lower() == "weight"
-        if on_weight or resolve_column_key(graph, column) in shared:
+        if on_weight:
+            kept.append(item)
+        elif item["channel"].startswith("edge"):
+            # Edges share only their ends and weights: an edge column's values never go in.
+            edge_left_out.append(column)
+        elif resolve_column_key(graph, column) in shared:
             kept.append(item)
         else:
             left_out.append(column)
@@ -4055,10 +4068,18 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     if kept:
         document = legend_document(await _resolved_legend_items(kept, graph))
         legend_svg = document.split("?>", 1)[1].strip() if document else None
+    notes = []
     if left_out:
-        legend_note = (f"Left out of the legend: the mapping on {', '.join(left_out)}, because "
-                       "that column is not shared in this map. Add it to `columns` to include "
-                       "its legend.")
+        notes.append(f"Left out of the legend: the mapping on {', '.join(left_out)}, because "
+                     "that column is not shared in this map. Add it to `columns` to include "
+                     "its legend.")
+    if edge_left_out:
+        notes.append(f"Left out of the legend: the edge colours by {', '.join(edge_left_out)}, "
+                     "because the map shares no edge column, only each edge's ends and weight; "
+                     "its groups would name that edge column's values. Say what the edge "
+                     "colours mean in the caption if the reader needs it.")
+    if notes:
+        legend_note = " ".join(notes)
     elif not kept:
         legend_note = ("There is no colour or size mapping recorded in this session, so the map "
                        "has no legend. Styling done by hand in Gephi cannot be read back.")

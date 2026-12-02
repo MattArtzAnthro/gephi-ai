@@ -44,6 +44,14 @@ def _colour(value: Any) -> str:
     return text if _COLOUR.match(text) else _FALLBACK_COLOUR
 
 
+def _number(value: Any) -> str:
+    """A width written into an attribute: a plain number, or 1 for anything else."""
+    try:
+        return f"{max(0.0, min(float(value), 40.0)):g}"
+    except (TypeError, ValueError):
+        return "1"
+
+
 def _text(x: float, y: float, body: Any, *, size: int = 11, weight: str = "normal") -> str:
     return (f'<text x="{x:g}" y="{y:g}" font-size="{size}" font-weight="{weight}" '
             f'{_FONT} fill="#222222">{escape(str(body))}</text>')
@@ -82,6 +90,14 @@ def _draw_block(item: dict[str, Any], y: float, gradient_id: str) -> tuple[str, 
         parts.append(_text(_PAD, row + 24, "low"))
         parts.append(f'<text x="{_WIDTH - _PAD:g}" y="{row + 24:g}" font-size="11" '
                      f'text-anchor="end" {_FONT} fill="#222222">high</text>')
+
+    elif item.get("range") and item.get("channel") == "edge width":
+        low, high = item["range"]
+        for x, width in ((_PAD, low), (_PAD + 34, high)):
+            parts.append(f'<line x1="{x}" y1="{row + 7:g}" x2="{x + 26}" y2="{row + 7:g}" '
+                         f'stroke="#888888" stroke-width="{_number(width)}" '
+                         f'stroke-linecap="round"/>')
+        parts.append(_text(_PAD + 70, row + 11, f"{low} to {high}"))
 
     elif item.get("range"):
         low, high = item["range"]

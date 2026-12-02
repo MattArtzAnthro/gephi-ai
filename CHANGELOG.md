@@ -42,6 +42,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **Legends now key ranking colour, edge colour and edge width.** `gephi_color_by_ranking`,
+  `gephi_color_edges_by_partition` and `gephi_edge_thickness_by_weight` were never recorded, so
+  `gephi_export_legend` and `gephi_export_figure` left them out, or refused for want of any
+  mapping. A ranking is keyed as a bar from its low colour to its high one, edge colours as
+  swatches read back from the edges, and edge width as thin and thick lines on the weights. A
+  shared map (`gephi_export_web_map`) keeps an edge-colour key out and says why, since it would
+  name an edge column's values.
 - `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.
   Before, a column whose name differed only in spaces, underscores or case (`secret role` beside
   `SecretRole`) could supply the swatches, and its values, in place of the one mapped.

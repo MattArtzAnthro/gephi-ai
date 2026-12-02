@@ -127,3 +127,12 @@ def test_a_capped_size_legend_says_where_the_cap_starts_on_a_line_of_its_own():
 
     assert "30 and above" in svg
     assert height(legend_document([{**SIZE, "cap": 30}])) > height(legend_document([SIZE]))
+
+
+def test_an_edge_width_block_draws_two_lines_and_clamps_a_wild_width():
+    from legend import legend_document
+
+    svg = legend_document([{"channel": "edge width", "column": "weight", "range": [1, "9e9"]}])
+    assert svg.count("<line") == 2 and 'stroke-width="40"' in svg and "<circle" not in svg
+    bad = legend_document([{"channel": "edge width", "column": "weight", "range": [1, "x"]}])
+    assert 'stroke-width="1"' in bad

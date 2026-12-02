@@ -50,16 +50,18 @@ def _norm_col(name) -> str:
     return str(name).strip().lower().replace("_", " ").replace("-", " ")
 
 
-def resolve_column_key(graph: dict, name):
+def resolve_column_key(graph: dict, name, *, edges: bool = False):
     """Map a caller-supplied column name (id, title, or a normalized variant) to
-    the key actually used in node["attributes"]. Falls back to the raw name so a
-    genuinely absent column still surfaces as 'not found' downstream."""
+    the key actually used in node["attributes"] (edge["attributes"] with `edges`).
+    Falls back to the raw name so a genuinely absent column still surfaces as
+    'not found' downstream."""
     if name is None:
         return None
-    ak = graph.get("attr_key") or {}
+    prefix = "edge_" if edges else ""
+    ak = graph.get(f"{prefix}attr_key") or {}
     if name in ak:
         return ak[name]
-    if _norm_col(name) in (graph.get("attr_ambiguous") or ()):
+    if _norm_col(name) in (graph.get(f"{prefix}attr_ambiguous") or ()):
         return name
     return ak.get(_norm_col(name)) or name
 
@@ -71,29 +73,20 @@ def ambiguous_columns(graph: dict, name) -> list[str]:
     return list((graph.get("attr_ambiguous") or {}).get(_norm_col(name), []))
 
 
-def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
-    """Parse GEXF from a file path or a GEXF document string."""
-    if not path.strip():
-        raise ValueError("GEXF input is empty: expected a file path or a GEXF document")
-    if path.lstrip().startswith("<"):
-        root = ET.fromstring(path)
-    else:
-        root = ET.parse(path).getroot()
-    graph_el = _children(root, "graph")[0]
-    directed = graph_el.get("defaultedgetype", "undirected") == "directed"
-
-    # Attribute id -> title map plus spec-mandated defaults (node attributes only).
-    # Node attributes are keyed by TITLE below, but callers often pass a column's
+def _declared_columns(graph_el, kind: str) -> tuple[dict, dict, dict, dict]:
+    """The columns a GEXF graph declares for its nodes or its edges (`kind`): each id's key,
+    the defaults, every name a caller may use for a column, and the loose names two share."""
+    # Attributes are keyed by TITLE, but callers often pass a column's
     # ID (e.g. Gephi's modularity column is id "modularity_class" / title
     # "Modularity Class"). attr_key maps id, title, and normalized forms of both to
-    # the title key actually used in node["attributes"], so resolve_column_key can
-    # accept whichever name the caller has.
+    # the title key actually used in node["attributes"] (or an edge's), so
+    # resolve_column_key can accept whichever name the caller has.
     # An exact id or title always wins over a loose match, and a loose form that two columns
     # share matches neither: "interview notes" must never read "interview_notes". Two columns
     # with one title are keyed "title (id)", so their values stay apart.
     declared = [(a.get("id"), a.get("title", a.get("id")), a)
                 for attrs_el in _children(graph_el, "attributes")
-                if attrs_el.get("class") == "node"
+                if attrs_el.get("class") == kind
                 for a in _children(attrs_el, "attribute")]
     title_count: dict[str, int] = {}
     for _aid, title, _a in declared:
@@ -118,6 +111,23 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
     for form, keys in loose.items():
         if len(keys) == 1:
             attr_key.setdefault(form, next(iter(keys)))
+    return titles, defaults, attr_key, attr_ambiguous
+
+
+def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
+    """Parse GEXF from a file path or a GEXF document string."""
+    if not path.strip():
+        raise ValueError("GEXF input is empty: expected a file path or a GEXF document")
+    if path.lstrip().startswith("<"):
+        root = ET.fromstring(path)
+    else:
+        root = ET.parse(path).getroot()
+    graph_el = _children(root, "graph")[0]
+    directed = graph_el.get("defaultedgetype", "undirected") == "directed"
+
+    titles, defaults, attr_key, attr_ambiguous = _declared_columns(graph_el, "node")
+    edge_titles, edge_defaults, edge_attr_key, edge_attr_ambiguous = _declared_columns(
+        graph_el, "edge")
 
     nodes = []
     for n in _children(graph_el, "node"):
@@ -155,13 +165,19 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
     edges = []
     for e in _children(graph_el, "edge"):
         color = None
+        values: dict[str, str] = {}
         for c in e:
             if _local(c.tag) == "color":
                 color = f'rgb({c.get("r", 153)},{c.get("g", 153)},{c.get("b", 153)})'
+            elif _local(c.tag) == "attvalues":
+                for av in c:
+                    values[edge_titles.get(av.get("for"), av.get("for"))] = av.get("value")
+        for title, value in edge_defaults.items():
+            values.setdefault(title, value)
         edges.append({
             "source": e.get("source"), "target": e.get("target"),
             "size": float(e.get("weight", 1)), "color": color,
-            "spells": _spells(e),
+            "spells": _spells(e), "attributes": values,
         })
 
     node_count_total, edge_count_total = len(nodes), len(edges)
@@ -188,6 +204,8 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
         "time_max": max(times) if times else None,
         "attr_key": attr_key,
         "attr_ambiguous": attr_ambiguous,
+        "edge_attr_key": edge_attr_key,
+        "edge_attr_ambiguous": edge_attr_ambiguous,
     }
 
 

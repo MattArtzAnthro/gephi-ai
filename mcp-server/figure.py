@@ -251,6 +251,17 @@ def _wrap(text: str, width: int) -> list[str]:
     return lines
 
 
+def _rgb(value: Any) -> tuple[int, int, int]:
+    """(r, g, b) from #rrggbb; grey for anything else, so a bad colour costs a grey bar."""
+    text = str(value or "")
+    if len(text) == 7 and text.startswith("#"):
+        try:
+            return (int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16))
+        except ValueError:
+            pass
+    return (153, 153, 153)
+
+
 def _legend_height(channels: Sequence[dict], notes: Sequence[str]) -> int:
     height = 0
     for channel in channels:
@@ -259,6 +270,8 @@ def _legend_height(channels: Sequence[dict], notes: Sequence[str]) -> int:
         height += 78 * len(channel.get("items") or [])
         if channel.get("range"):
             height += 50
+        if channel.get("palette"):
+            height += 80
     if notes:
         height += 60 + 30 * sum(len(_wrap(n, 58)) for n in notes)
     return height
@@ -291,6 +304,18 @@ def _draw_legend(canvas: Image.Image, x: int, y: int, width: int,
             if item.get("stat"):
                 draw.text((x + width - 240, y + 14), str(item["stat"]), font=small, fill=FAINT)
             y += 78
+        palette = channel.get("palette")
+        if palette:
+            low, high = _rgb(palette[0]), _rgb(palette[-1])
+            bar = width - 80
+            for step in range(bar):
+                share = step / max(bar - 1, 1)
+                colour = tuple(round(a + (b - a) * share) for a, b in zip(low, high, strict=True))
+                draw.line([x + step, y, x + step, y + 28], fill=colour)
+            draw.rectangle([x, y, x + bar, y + 28], outline=(90, 90, 94))
+            draw.text((x, y + 38), "low", font=small, fill=FAINT)
+            draw.text((x + bar - 50, y + 38), "high", font=small, fill=FAINT)
+            y += 80
         span = channel.get("range")
         if span:
             draw.text((x, y), f"{span[0]:g} to {span[1]:g}", font=small, fill=FAINT)

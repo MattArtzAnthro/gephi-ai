@@ -260,3 +260,111 @@ async def test_a_reset_on_an_older_plugin_drops_the_size_mapping_too(rec):
     await gephi_mcp.gephi_reset_appearance()
 
     assert gephi_mcp.LEDGER.legend_items() == []
+
+
+# ── Ranking colour, edge colour and edge width reach the legend too ──
+
+def edge_coloured_gexf(edges):
+    """Nodes and edges each carry a column titled "type": the nodes a kind of person, the
+    edges a kind of tie with its own colour. An edge legend must read the edges'."""
+    return textwrap.dedent("""\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+        <graph defaultedgetype="undirected">
+        <attributes class="node"><attribute id="0" title="type" type="string"/></attributes>
+        <attributes class="edge"><attribute id="e0" title="type" type="string"/></attributes>
+        <nodes>
+        <node id="a" label="a"><attvalues><attvalue for="0" value="person"/></attvalues><viz:color r="1" g="2" b="3"/></node>
+        <node id="b" label="b"><attvalues><attvalue for="0" value="person"/></attvalues><viz:color r="1" g="2" b="3"/></node>
+        <node id="c" label="c"><attvalues><attvalue for="0" value="person"/></attvalues><viz:color r="1" g="2" b="3"/></node>
+        </nodes>
+        <edges>%s</edges></graph></gexf>
+        """) % "".join(
+        f'<edge id="{i}" source="{s}" target="{t}"><attvalues><attvalue for="e0" value="{kind}"/>'
+        f'</attvalues><viz:color r="{r}" g="{g}" b="{b}"/></edge>'
+        for i, (s, t, kind, (r, g, b)) in enumerate(edges))
+
+
+async def test_colouring_by_a_ranking_records_its_gradient(rec):
+    await gephi_mcp.gephi_color_by_ranking(column="Degree", r_min=255, g_min=255, b_min=200,
+                                           r_max=255, g_max=0, b_max=0)
+
+    assert gephi_mcp.LEDGER.legend_items() == [
+        {"channel": "node colour", "column": "Degree", "palette": ["#ffffc8", "#ff0000"]}]
+
+
+async def test_a_ranking_colour_legend_draws_its_gradient_without_reading_groups(rec, tmp_path):
+    """A ranking has no groups: one swatch per value would be a legend of every number."""
+    await gephi_mcp.gephi_color_by_ranking(column="Degree")
+
+    path = tmp_path / "legend.svg"
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(path)))
+
+    svg = path.read_text()
+    assert out["success"] is True
+    assert "linearGradient" in svg and "#ffffc8" in svg and "#ff0000" in svg
+    assert "/export/gexf" not in rec.endpoints()
+
+
+async def test_colouring_edges_by_a_partition_is_recorded(rec):
+    await gephi_mcp.gephi_color_edges_by_partition(column="type")
+
+    assert gephi_mcp.LEDGER.legend_items() == [{"channel": "edge colour", "column": "type"}]
+
+
+async def test_the_edge_colour_legend_reads_its_swatches_from_the_edges(rec, tmp_path):
+    await gephi_mcp.gephi_color_edges_by_partition(column="type")
+    rec.responses = [{"success": True, "content": edge_coloured_gexf([
+        ("a", "b", "kin", (78, 121, 167)),
+        ("b", "c", "work", (225, 87, 89)),
+        ("a", "c", "kin", (78, 121, 167)),
+    ])}]
+
+    path = tmp_path / "legend.svg"
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(path)))
+
+    assert out["items"] == [{"channel": "edge colour", "column": "type",
+                             "groups": {"kin": "#4e79a7", "work": "#e15759"}}]
+    svg = path.read_text()
+    assert ">kin<" in svg and ">work<" in svg and ">person<" not in svg
+
+
+async def test_edge_thickness_is_recorded_as_edge_width_on_the_weights(rec):
+    await gephi_mcp.gephi_edge_thickness_by_weight(min_thickness=1, max_thickness=6)
+
+    assert gephi_mcp.LEDGER.legend_items() == [
+        {"channel": "edge width", "column": "weight", "range": [1, 6]}]
+
+
+async def test_an_edge_width_legend_draws_lines_and_needs_no_graph_read(rec, tmp_path):
+    await gephi_mcp.gephi_edge_thickness_by_weight(min_thickness=1, max_thickness=6)
+
+    path = tmp_path / "legend.svg"
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(path)))
+
+    svg = path.read_text()
+    assert out["success"] is True
+    assert 'stroke-width="1"' in svg and 'stroke-width="6"' in svg and "<circle" not in svg
+    assert "/export/gexf" not in rec.endpoints()
+
+
+@pytest.mark.parametrize("call", [
+    lambda: gephi_mcp.gephi_color_by_ranking(column="Degree"),
+    lambda: gephi_mcp.gephi_color_edges_by_partition(column="type"),
+    lambda: gephi_mcp.gephi_edge_thickness_by_weight(),
+])
+async def test_a_refused_mapping_is_not_recorded(rec, call):
+    rec.responses = [{"success": False, "error": "no such column"}]
+
+    await call()
+
+    assert gephi_mcp.LEDGER.legend_items() == []
+
+
+async def test_resetting_node_colour_forgets_a_ranking_colour(rec):
+    await gephi_mcp.gephi_color_by_ranking(column="Degree")
+    rec.responses = [{"success": True, "message": "Reset colours; sizes kept"}]
+
+    await gephi_mcp.gephi_reset_appearance()
+
+    assert gephi_mcp.LEDGER.legend_items() == []

@@ -208,3 +208,36 @@ def _parsed(nodes):
     from gephi_mcp_viewer import parse_gexf
 
     return parse_gexf(_gexf(nodes), max_nodes=10**9)
+
+
+async def test_a_ranking_colour_goes_into_the_figure_as_a_gradient(gephi, tmp_path):
+    gephi_mcp.LEDGER.record("color_by_ranking", column="side", palette=["#ffffc8", "#ff0000"])
+
+    out = await figure(file=str(tmp_path / "fig"), title="t")
+
+    assert out["success"], out
+    assert out["channels"] == [{"channel": "node colour", "column": "side",
+                                "palette": ["#ffffc8", "#ff0000"]}]
+
+
+async def test_the_figure_reads_swatches_from_the_exact_column_named(gephi, tmp_path,
+                                                                    monkeypatch):
+    """"Side" and "side" are two columns; the legend for "side" must not read "Side"."""
+    gexf = _gexf(gephi.nodes).replace(
+        '<attribute id="0" title="side" type="string"/>',
+        '<attribute id="1" title="Side" type="string"/>'
+        '<attribute id="0" title="side" type="string"/>').replace(
+        "<attvalues>", '<attvalues><attvalue for="1" value="other"/>')
+    original = gephi.__call__
+
+    async def answer(method, endpoint, params=None, json_data=None, timeout=None):
+        result = await original(method, endpoint, params, json_data, timeout)
+        return {**result, "content": gexf} if endpoint == "/export/gexf" else result
+
+    monkeypatch.setattr(gephi_mcp.gephi, "request", answer)
+    gephi_mcp.LEDGER.record("color_by_partition", column="side")
+
+    out = await figure(file=str(tmp_path / "fig"), title="t")
+
+    assert out["success"], out
+    assert out["channels"][0]["groups"] == {"left": "#0072b2", "right": "#e69f00"}

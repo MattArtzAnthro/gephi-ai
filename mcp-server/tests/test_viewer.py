@@ -66,7 +66,8 @@ def test_parse_gexf_defaults(gexf_file):
 
 def test_parse_gexf_edges(gexf_file):
     edges = parse_gexf(gexf_file)["edges"]
-    assert {"source": "a", "target": "b", "size": 2.0, "color": None, "spells": None} in edges
+    assert {"source": "a", "target": "b", "size": 2.0, "color": None, "spells": None,
+            "attributes": {}} in edges
 
 
 def test_parse_gexf_truncates_by_degree(gexf_file):

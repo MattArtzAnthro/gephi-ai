@@ -306,12 +306,12 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_color_edges_by_partition
 - **Method**: POST `/appearance/edge/partition-color`
 - **Params**: `{column: str, colors?: {value: [r,g,b], ...}}`
-- **Notes**: The edge twin of `gephi_color_by_partition`: colors edges by a categorical EDGE column (relationship type, period, weight tier). Auto-palette if colors omitted. Coloring by a few relationship TYPES is when edge color earns its keep (unlike per-source coloring on dense graphs; see text-network-analysis.md). With a filter on, only the visible edges change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so.
+- **Notes**: The edge twin of `gephi_color_by_partition`: colors edges by a categorical EDGE column (relationship type, period, weight tier). Auto-palette if colors omitted. Coloring by a few relationship TYPES is when edge color earns its keep (unlike per-source coloring on dense graphs; see text-network-analysis.md). With a filter on, only the visible edges change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so. `gephi_export_legend` and `gephi_export_figure` key it, with swatches read back from the edges; a shared map (`gephi_export_web_map`) leaves it out, since its groups would name an edge column's values.
 
 ### gephi_color_by_ranking
 - **Method**: POST `/appearance/ranking/color`
 - **Params**: `{column: str, r_min?: int (255), g_min?: int (255), b_min?: int (200), r_max?: int (255), g_max?: int (0), b_max?: int (0)}`
-- **Notes**: Creates gradient from min to max color. Use for degree, pageranks, centrality. With a filter on, only the visible nodes change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so.
+- **Notes**: Creates gradient from min to max color. Use for degree, pageranks, centrality. The legend keys it as a bar from the low colour to the high one. With a filter on, only the visible nodes change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so.
 
 ### gephi_size_by_ranking
 - **Method**: POST `/appearance/ranking/size`
@@ -321,7 +321,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_edge_thickness_by_weight
 - **Method**: POST `/appearance/edge/thickness-by-weight`
 - **Params**: `{min_thickness?: float (1), max_thickness?: float (5)}`
-- **Notes**: Scales edge thickness proportionally to weight values.
+- **Notes**: Scales edge thickness proportionally to weight values. The legend keys it as edge width on the weights, from the thinnest to the thickest line.
 
 ## Layout
 
@@ -713,7 +713,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
   the highest-degree nodes (the summary says so).
 
 ### gephi_export_legend
-- **Method**: draws an SVG key from the mappings applied in this session. Swatch colours for a partition are read back from the graph, because Gephi assigns a palette itself when none is given and never reports which one.
+- **Method**: draws an SVG key from the mappings applied in this session: node colour (by partition or ranking), node size, edge colour by partition, and edge width by weight. Swatch colours for a partition are read back from the graph (the edges, for edge colour), because Gephi assigns a palette itself when none is given and never reports which one.
 - **Params**: `{file: str}` (an `.svg` path).
 - **Returns**: `{success, file, items}` or `{success: false, error}` when nothing has been mapped.
 - **Notes**: answers gephi/gephi#511: Gephi has never shipped a legend. It describes only what was applied through these tools; styling done by hand in the Gephi window is invisible to it, so it REFUSES rather than guessing. A legend guessed from an unknown appearance is worse in a published figure than no legend. Pair it with a PNG or PDF export.
