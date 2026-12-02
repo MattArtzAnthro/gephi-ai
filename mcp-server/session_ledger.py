@@ -38,6 +38,9 @@ _LEGEND_CHANNELS: dict[str, str] = {
 #: Analyses whose results a methods note reports, each run kept (two comparisons are two findings).
 _ANALYSES = ("compare_partitions", "community_stability", "edge_sensitivity")
 
+#: Files written for other people to open, kept so the receipt says what left the project.
+_EXPORTS = ("web_map",)
+
 #: Earlier sections kept, so a long session does not grow without bound.
 EARLIER_KEPT = 20
 
@@ -78,7 +81,7 @@ class Ledger:
             if operation in _LEGEND_CHANNELS and not detail.get("column"):
                 return  # A mapping with no column names nothing and would explain nothing.
             if (operation in _LEGEND_CHANNELS or operation in _ANALYSES
-                    or operation in ("run_layout", "statistic")):
+                    or operation in _EXPORTS or operation in ("run_layout", "statistic")):
                 self.entries.append({"operation": operation, **detail})
         except Exception:
             _log.warning("could not record %s in the session receipt", operation, exc_info=True)
@@ -147,4 +150,5 @@ class Ledger:
             "statistics": list(statistics.values()),
             "layout": layout,
             "analyses": [e for e in entries if e["operation"] in _ANALYSES],
+            "exports": [e for e in entries if e["operation"] in _EXPORTS],
         }

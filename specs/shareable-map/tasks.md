@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 6
-- **Completed**: 2
-- **Remaining**: 4
-- **Progress**: 33%
+- **Completed**: 3
+- **Remaining**: 3
+- **Progress**: 50%
 
 ---
 
@@ -33,7 +33,7 @@ _Completed tasks are ticked in place below._
 
 ### Phase 2: The tool
 
-- [ ] 3. Share the legend resolution and record exports in the ledger
+- [x] 3. Share the legend resolution and record exports in the ledger
   - Test first: tests/test_web_map.py::test_r6_1_the_receipt_records_what_was_shared (fails: the ledger drops `web_map`)
   - Move partition-colour resolution out of `gephi_export_legend` into `_resolved_legend_items()`
   - `_EXPORTS` in `session_ledger.py`, reported under `exports`

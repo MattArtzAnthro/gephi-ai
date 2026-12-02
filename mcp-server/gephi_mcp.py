@@ -3206,6 +3206,23 @@ async def _derive_partition_colours(column: str) -> dict[str, str] | None:
     return groups or None
 
 
+async def _resolved_legend_items(items: list[dict]) -> list[dict]:
+    """The legend items with each colour partition's swatches read back from the graph.
+
+    Gephi assigns a palette itself when none is given and never reports which one, so the
+    colours are read off the nodes. Every legend this server draws goes through here, so two
+    exports of the same session show the same entries.
+    """
+    resolved = []
+    for item in items:
+        if item.get("groups") or not (item["channel"].endswith("colour") and item.get("column")):
+            resolved.append(item)
+            continue
+        groups = await _derive_partition_colours(item["column"])
+        resolved.append({**item, "groups": groups} if groups else item)
+    return resolved
+
+
 @_tool(name="gephi_export_legend")
 async def gephi_export_legend(file: str) -> str:
     """Write a legend for the current map as SVG, so an export can be read without you present.
@@ -3230,14 +3247,7 @@ async def gephi_export_legend(file: str) -> str:
                               "be a guess. Apply a mapping (gephi_color_by_partition, "
                               "gephi_size_by_ranking) and try again.")})
 
-    resolved = []
-    for item in items:
-        if item.get("groups") or not (item["channel"].endswith("colour") and item.get("column")):
-            resolved.append(item)
-            continue
-        groups = await _derive_partition_colours(item["column"])
-        resolved.append({**item, "groups": groups} if groups else item)
-
+    resolved = await _resolved_legend_items(items)
     document = legend_document(resolved)
     if document is None:  # cannot happen: resolved holds every item, and items is not empty
         return fmt({"success": False, "error": "Nothing to put in a legend."})

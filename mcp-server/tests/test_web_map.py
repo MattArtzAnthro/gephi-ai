@@ -218,3 +218,25 @@ def test_r4_1_a_blank_caption_is_refused(graph, caption):
 def test_the_legend_goes_in_as_given(graph):
     svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>north</text></svg>'
     assert embedded(page(graph, legend_svg=svg))["legend"] == svg
+
+
+# ─── The record ──────────────────────────────────────────────────────────────
+
+from session_ledger import Ledger  # noqa: E402
+
+
+def test_r6_1_the_receipt_records_what_was_shared():
+    ledger = Ledger()
+    ledger.record("web_map", file="/tmp/m.html", columns=["group"], anonymous=True,
+                  nodes=3, edges=2)
+    assert ledger.receipt()["exports"] == [
+        {"operation": "web_map", "file": "/tmp/m.html", "columns": ["group"],
+         "anonymous": True, "nodes": 3, "edges": 2}]
+
+
+def test_an_export_is_kept_with_the_graph_it_showed():
+    ledger = Ledger()
+    ledger.record("web_map", file="/tmp/m.html", columns=[], anonymous=False, nodes=1, edges=0)
+    ledger.start_new_graph("gephi_import_file")
+    assert ledger.receipt()["exports"] == []
+    assert ledger.receipt()["earlier"][0]["exports"][0]["file"] == "/tmp/m.html"
