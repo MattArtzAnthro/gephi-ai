@@ -162,3 +162,108 @@ def test_directed_ties_both_ways_are_two_ties_not_a_repeat():
     raw = edges([("a", "b"), ("b", "a")], directed=True)
     g, set_aside = chance.simple_graph(["a", "b"], raw, True)
     assert g.number_of_edges() == 2 and set_aside == {"self_loops": 0, "repeated_ties": 0}
+
+
+# ─── R3: against degree-preserving rewiring ───────────────────────────────────
+
+def random_graph(n, m, seed, directed=False):
+    rnd = random.Random(seed)
+    pairs = set()
+    while len(pairs) < m:
+        s, t = f"n{rnd.randrange(n)}", f"n{rnd.randrange(n)}"
+        if s != t and (directed or (t, s) not in pairs):
+            pairs.add((s, t))
+    return graph(sorted(pairs), nodes=[f"n{i}" for i in range(n)], directed=directed)
+
+
+def test_r3_1_every_rewired_graph_keeps_every_degree():
+    g = random_graph(40, 120, seed=1)
+    rewired = list(chance.rewired(g, 25, seed=2))
+    assert len(rewired) == 25
+    for h in rewired:
+        assert dict(h.degree()) == dict(g.degree())
+    assert any(set(map(frozenset, h.edges())) != set(map(frozenset, g.edges())) for h in rewired)
+
+
+def test_r3_2_directed_rewiring_keeps_in_and_out_degree():
+    g = random_graph(40, 160, seed=3, directed=True)
+    for h in chance.rewired(g, 20, seed=4):
+        assert h.is_directed()
+        assert dict(h.in_degree()) == dict(g.in_degree())
+        assert dict(h.out_degree()) == dict(g.out_degree())
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_r3_3_no_rewired_graph_has_a_self_loop_or_a_repeated_tie(directed):
+    g = random_graph(30, 90, seed=5, directed=directed)
+    for h in chance.rewired(g, 20, seed=6):
+        assert nx.number_of_selfloops(h) == 0
+        assert h.number_of_edges() == g.number_of_edges()
+        assert not h.is_multigraph()
+
+
+def ring_lattice():
+    # 60 nodes, each tied to its 3 nearest neighbours on each side: clustering 0.6.
+    pairs = [(f"r{i}", f"r{(i + k) % 60}") for i in range(60) for k in (1, 2, 3)]
+    return graph(pairs)
+
+
+def test_r3_4_a_ring_lattice_is_far_more_clustered_than_its_rewirings():
+    out = chance.structure(ring_lattice(), rewirings=100, seed=7)
+    entry = out["chance"]["clustering"]
+    assert entry["observed"] == pytest.approx(0.6)
+    assert entry["high"] < 0.3
+    assert entry["share"] == pytest.approx(1 / 101)
+
+
+def test_r3_5_two_dense_groups_have_more_modularity_than_their_rewirings():
+    left = [(f"l{i}", f"l{j}") for i in range(12) for j in range(i + 1, 12) if (i + j) % 3]
+    right = [(f"r{i}", f"r{j}") for i in range(12) for j in range(i + 1, 12) if (i + j) % 3]
+    out = chance.structure(graph(left + right + [("l0", "r0"), ("l5", "r7")]), rewirings=50,
+                           seed=8)
+    entry = out["chance"]["modularity"]
+    assert set(entry) == {"observed", "mean", "low", "high", "share"}
+    assert entry["observed"] > entry["high"]
+    assert entry["share"] == pytest.approx(1 / 51)
+    assert out["observed"] == {"clustering": out["chance"]["clustering"]["observed"],
+                               "modularity": entry["observed"]}
+
+
+@pytest.mark.parametrize("n", [19, 1001])
+def test_r3_6_a_rewiring_count_outside_the_range_is_refused(n):
+    with pytest.raises(chance.ChanceError, match="between 20 and 1,000"):
+        chance.structure(ring_lattice(), rewirings=n, seed=1)
+
+
+def test_r3_6_the_default_is_100_rewirings():
+    assert chance.REWIRINGS == 100
+    out = chance.structure(ring_lattice(), rewirings=chance.REWIRINGS, seed=1)
+    assert out["rewirings"] == 100
+    assert out["swaps"] == {"burn_in": 1800, "between": 180}
+
+
+def test_the_same_seed_rewires_the_same_way_and_a_drawn_seed_is_reported():
+    g = ring_lattice()
+    assert chance.structure(g, rewirings=20, seed=3) == chance.structure(g, rewirings=20, seed=3)
+    drawn = chance.structure(g, rewirings=20, seed=None)
+    assert chance.structure(g, rewirings=20, seed=drawn["seed"]) == drawn
+
+
+@pytest.mark.parametrize("pairs", [[("a", "b")], [("a", "b"), ("a", "c"), ("b", "c")]])
+def test_a_graph_that_cannot_be_rewired_is_refused(pairs):
+    with pytest.raises(chance.ChanceError, match="cannot be rewired"):
+        chance.structure(graph(pairs), rewirings=20, seed=1)
+
+
+def test_r3_7_2000_nodes_and_10000_edges_are_compared_within_60_seconds():
+    import time
+
+    # A run costs a fixed burn-in plus the same work for each rewired graph, so 100 rewirings
+    # take at most five times as long as 20. Twenty within 12 s therefore bounds 100 within 60 s,
+    # without spending half a minute of every gate run on the full count.
+    g = random_graph(2000, 10_000, seed=9)
+    start = time.perf_counter()
+    out = chance.structure(g, rewirings=20, seed=10)
+    elapsed = time.perf_counter() - start
+    assert out["rewirings"] == 20
+    assert 5 * elapsed < 60, f"20 rewirings took {elapsed:.1f} s; 100 could take {5 * elapsed:.0f} s"

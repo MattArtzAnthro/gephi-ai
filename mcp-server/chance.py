@@ -16,6 +16,7 @@ the share of chance values at least as extreme, (k + 1) / (n + 1), which is neve
 
 from __future__ import annotations
 
+import random
 import secrets
 from collections.abc import Iterator
 from typing import Any
@@ -26,6 +27,14 @@ import numpy as np
 #: Label shuffles for a mixing comparison, and the range a caller may ask for.
 PERMUTATIONS = 1000
 PERMUTATIONS_RANGE = (100, 10_000)
+
+#: Degree-preserving rewirings for a structure comparison, and the range a caller may ask for.
+REWIRINGS = 100
+REWIRINGS_RANGE = (20, 1000)
+
+#: Swaps before the first rewired graph, and between one and the next, per edge of the graph.
+BURN_IN_PER_EDGE = 10
+BETWEEN_PER_EDGE = 1
 
 #: Shuffled labels held in memory at once, as label-cells; keeps a big graph's run small.
 _BATCH_CELLS = 20_000_000
@@ -226,3 +235,77 @@ def _groups(codes: np.ndarray, u: np.ndarray, v: np.ndarray, names: list[str]
         out[name] = {"size": int(np.count_nonzero(codes == i)), "internal": internal,
                      "external": external, "ei": (external - internal) / ties if ties else None}
     return out
+
+
+# ─── Structure ────────────────────────────────────────────────────────────────
+
+_UNREWIRABLE = ("This graph cannot be rewired while keeping every degree (too few edges, or too "
+                "dense), so there is no comparison to make.")
+
+
+def rewired(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[nx.Graph]:
+    """`count` graphs with every node's degree kept (in and out separately when directed).
+
+    One chain of swaps: a burn-in of 10 swaps per edge before the first graph, then one swap per
+    edge between graphs. Each swap trades the ends of two ties and is refused when it would make a
+    self-loop or a repeated tie, so every graph stays simple.
+    """
+    rng = seed if isinstance(seed, random.Random) else random.Random(seed)
+    edges = g.number_of_edges()
+    h = g.copy()
+    try:
+        _swap(h, BURN_IN_PER_EDGE * edges, rng)
+        for _ in range(count):
+            yield h.copy()
+            _swap(h, BETWEEN_PER_EDGE * edges, rng)
+    except (nx.NetworkXError, nx.NetworkXAlgorithmError) as exc:
+        raise ChanceError(_UNREWIRABLE) from exc
+
+
+def _swap(h: nx.Graph, swaps: int, rng: random.Random) -> None:
+    if h.is_directed():
+        nx.directed_edge_swap(h, nswap=swaps, max_tries=100 * swaps, seed=rng)
+    else:
+        nx.double_edge_swap(h, nswap=swaps, max_tries=100 * swaps, seed=rng)
+
+
+def _clustering(g: nx.Graph) -> float:
+    return float(nx.average_clustering(g))
+
+
+def _modularity(g: nx.Graph, rng: random.Random) -> float:
+    communities = nx.community.louvain_communities(g, seed=rng)
+    return float(nx.community.modularity(g, communities))
+
+
+def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any]:
+    """Average clustering and Louvain modularity, against graphs rewired to keep every degree.
+
+    The share counts rewired graphs scoring at least the observed value (one-sided): the question
+    is whether the graph is more clustered, or more divided into groups, than its degrees alone
+    would make it.
+    """
+    low, high = REWIRINGS_RANGE
+    if not low <= rewirings <= high:
+        raise ChanceError(f"rewirings must be between {low} and {high:,}.")
+    seed = draw_seed(seed)
+    if g.number_of_edges() < 2:
+        raise ChanceError(_UNREWIRABLE)
+    rng = random.Random(seed)
+    observed = {"clustering": _clustering(g), "modularity": _modularity(g, rng)}
+    clustering, modularity = [], []
+    for h in rewired(g, rewirings, rng):
+        clustering.append(_clustering(h))
+        modularity.append(_modularity(h, rng))
+    edges = g.number_of_edges()
+    return {
+        "graph": {"nodes": g.number_of_nodes(), "ties": edges, "directed": g.is_directed()},
+        "observed": observed,
+        "chance": {
+            "clustering": entry(observed["clustering"], np.array(clustering), two_sided=False),
+            "modularity": entry(observed["modularity"], np.array(modularity), two_sided=False),
+        },
+        "rewirings": rewirings,
+        "swaps": {"burn_in": BURN_IN_PER_EDGE * edges, "between": BETWEEN_PER_EDGE * edges},
+        "seed": seed,
+    }

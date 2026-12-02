@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 1
-- **Remaining**: 4
-- **Progress**: 20%
+- **Completed**: 2
+- **Remaining**: 3
+- **Progress**: 40%
 
 ---
 
@@ -24,7 +24,7 @@ _Completed tasks are ticked in place below._
   - Vectorised label shuffles with a reported seed, chance entries, two-sided share
   - Requirements: [R1.1], [R1.2], [R1.3], [R1.4], [R1.5], [R1.6], [R2.1], [R2.2], [R2.3], [R2.4], [R2.5], [R4.3]
 
-- [ ] 2. `chance.structure`
+- [x] 2. `chance.structure`
   - Test first: tests/test_chance.py::test_r3_1_every_rewired_graph_keeps_every_degree (fails: no function yet)
   - A chain of degree-preserving rewirings, directed and undirected; clustering and Louvain modularity against them
   - Requirements: [R3.1], [R3.2], [R3.3], [R3.4], [R3.5], [R3.6], [R3.7]
