@@ -888,3 +888,60 @@ async def test_r4_5_an_edge_colour_legend_stays_out_when_a_node_column_shares_it
     out = await export(file=str(tmp_path / "m.html"), columns=["group"])
     assert PRIVATE_EDGE not in (tmp_path / "m.html").read_text(encoding="utf-8")
     assert "edge column" in out["legend_left_out"]
+
+
+# ── Gaps mutation testing found ───────────────────────────────────────────
+
+def _bare(nodes):
+    """A graph as a caller other than parse_gexf might hand it over: no `labelled` flag."""
+    return {"nodes": [{"key": k, "label": lab, "x": float(i), "y": 0.0, "size": 5.0,
+                       "color": "rgb(1,2,3)", "attributes": {}} for i, (k, lab) in enumerate(nodes)],
+            "edges": [], "attr_key": {}}
+
+
+def test_without_a_labelled_flag_a_label_that_repeats_the_id_is_not_shown():
+    # The id never goes in. Where nothing says whether the label is the node's own, a label
+    # equal to the id is taken for the id; any other label is the node's.
+    p = web_map.select(_bare([("participant-7", "participant-7"), ("participant-8", "Bea")]),
+                       columns=None, anonymous=False)
+    assert [n["l"] for n in p["nodes"]] == ["Node 1", "Bea"]
+    assert "participant" not in json.dumps(p)
+    assert web_map.id_labels(_bare([("a", "a"), ("b", "Bea")])) == 0
+
+
+def test_the_refusals_say_what_is_wrong_and_which_tool_puts_it_right():
+    broken = _bare([("a", "A"), ("b", "B")])
+    broken["nodes"][1]["x"] = float("nan")
+    with pytest.raises(web_map.WebMapError) as exc:
+        web_map.select(broken, columns=None, anonymous=False)
+    assert str(exc.value) == ("A node has a position that is not a number, which a broken layout "
+                              "leaves behind. Run a layout again (gephi_run_layout).")
+
+    unsized = _bare([("a", "A"), ("b", "B")])
+    unsized["nodes"][0]["size"] = float("inf")
+    with pytest.raises(web_map.WebMapError) as exc:
+        web_map.select(unsized, columns=None, anonymous=False)
+    assert str(exc.value) == ("A node has a size that is not a number. Size the nodes again "
+                              "(gephi_size_by_ranking).")
+
+
+def test_a_name_that_fits_two_columns_is_refused_with_both_named():
+    nodes = [("a", "A", 0, 0, 5, (1, 2, 3), {"interview notes": "x", "interview_notes": "y"}),
+             ("b", "B", 1, 1, 5, (1, 2, 3), {"interview notes": "x", "interview_notes": "y"})]
+    two = parse_gexf(gexf(nodes, [], node_attrs=("interview notes", "interview_notes")),
+                     max_nodes=10**9)
+    with pytest.raises(web_map.WebMapError) as exc:
+        web_map.select(two, columns=["Interview-Notes"], anonymous=False)
+    assert str(exc.value) == ("Interview-Notes matches more than one node column "
+                              "(interview notes, interview_notes); give its exact name.")
+
+
+@pytest.mark.parametrize("part", ["title", "caption"])
+def test_text_that_cannot_be_written_to_a_file_is_refused_by_name(graph, part):
+    # A lone surrogate (half of a pair, as a bad paste leaves) cannot be encoded.
+    text = {"title": "Map", "caption": "Who works with whom."}
+    text[part] = "ab\ud800cd"
+    with pytest.raises(web_map.WebMapError) as exc:
+        web_map.render(web_map.select(graph, columns=None, anonymous=False), legend_svg=None, **text)
+    assert str(exc.value) == (f"The {part} holds a character that cannot be written to a file "
+                              "(position 2); remove it and try again.")

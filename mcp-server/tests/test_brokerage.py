@@ -403,3 +403,35 @@ def test_r2_4_undirected_paths_with_no_group_are_left_out_once_per_pair():
                           {"v": "X", "a": "X", "b": "Y", "c": None})
     assert out["left_out"] == 2
     assert out["counts"]["v"]["total"] == 1
+
+
+# ── Gaps mutation testing found ───────────────────────────────────────────
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_a_node_tied_only_to_itself_has_no_effective_size_as_in_networkx(directed):
+    """holes() takes any networkx graph, and one built elsewhere can hold a self-loop. A node
+    whose only tie is to itself has no contacts, so the measure is undefined, never a number."""
+    g = nx.DiGraph() if directed else nx.Graph()
+    g.add_edge("a", "b", weight=1.0)
+    g.add_edge("b", "c", weight=2.0)
+    g.add_edge("loop", "loop", weight=3.0)
+
+    found = brokerage.holes(g, weighted=True, measures=("effective_size",))
+
+    assert found["loop"] == {"effective_size": None}
+    assert math.isnan(nx.effective_size(g, nodes=["loop"], weight="weight")["loop"])
+    assert found["b"]["effective_size"] == pytest.approx(
+        nx.effective_size(g, nodes=["b"], weight="weight")["b"])
+
+
+def test_a_node_with_no_ties_is_measured_without_a_numeric_warning():
+    """Dividing by a tieless node's zero total must not leak a divide-by-zero warning into the
+    server's log on every graph that has an isolate."""
+    import warnings
+
+    g = build([("a", "b"), ("b", "c")], nodes=["a", "b", "c", "alone"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        found = brokerage.holes(g, weighted=True, measures=("effective_size",))
+    assert found["alone"] == {"effective_size": None}
+    assert found["b"] == {"effective_size": 2.0}
