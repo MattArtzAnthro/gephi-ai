@@ -119,6 +119,15 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   not a Gephi project, the tool closed the project that was open and then failed, so the work in
   it was gone from the session. The file is now checked before anything is closed, and the reply
   says it is not a Gephi project file. (Gephi plugin)
+- **A batch with an entry that cannot be read changes nothing.** `gephi_add_nodes`,
+  `gephi_add_edges`, `gephi_batch_set_positions`, `gephi_batch_set_node_attributes`,
+  `gephi_batch_set_node_colors`, `gephi_bulk_remove_nodes`, `gephi_merge_nodes` and removing
+  edges in one request applied the entries before a bad one and then failed with a Java error, so
+  the graph was left part-way through the batch. Every entry is now read before any is applied.
+  An entry that is not an object, lacks a coordinate or colour channel, or holds a value of the
+  wrong kind is named by its place in the list, as in `positions[1]: 'x' must be a number`, and
+  nothing is changed. An entry whose node is not in the graph is still counted, not refused.
+  (Gephi plugin)
 
 - `gephi_health_check` no longer reports an update for a version it cannot read. A plugin or
   server version with no number in it (a development build, say) compared as older than every

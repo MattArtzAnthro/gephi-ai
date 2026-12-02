@@ -42,6 +42,7 @@ public class GephiAPIServer implements HttpHandler {
 
     private static final Logger LOGGER = Logger.getLogger(GephiAPIServer.class.getName());
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final String NOTHING_CHANGED = ". Nothing was changed.";
     private final GephiControlService service;
     private final int port;
     private volatile HttpServer httpServer;
@@ -404,6 +405,10 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("nodes")) {
                 return errorResult("Missing 'nodes' array");
             }
+            String problem = batchProblem("nodes", body.get("nodes"), "id:id", "label:id", "attributes:obj");
+            if (problem != null) {
+                return errorResult(problem);
+            }
             List<Map<String, Object>> nodes = GSON.fromJson(body.get("nodes"), List.class);
             return service.addNodes(nodes);
         }
@@ -419,6 +424,10 @@ public class GephiAPIServer implements HttpHandler {
         if ("/graph/nodes/remove".equals(uri) && "POST".equals(method)) {
             if (body == null || !body.has("ids")) {
                 return errorResult("Missing 'ids' array");
+            }
+            String problem = batchProblem("ids", body.get("ids"));
+            if (problem != null) {
+                return errorResult(problem);
             }
             return service.bulkRemoveNodes(idList(body.get("ids")));
         }
@@ -460,6 +469,10 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("positions")) {
                 return errorResult("Missing 'positions' array");
             }
+            String problem = batchProblem("positions", body.get("positions"), "id:id", "x:num!", "y:num!");
+            if (problem != null) {
+                return errorResult(problem);
+            }
             List<Map<String, Object>> positions = GSON.fromJson(body.get("positions"), List.class);
             return service.batchSetPositions(positions);
         }
@@ -482,6 +495,11 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("edges")) {
                 return errorResult("Missing 'edges' array");
             }
+            String problem = batchProblem("edges", body.get("edges"),
+                "source:id", "target:id", "weight:num", "directed:bool", "label:id", "edge_type:id", "attributes:obj");
+            if (problem != null) {
+                return errorResult(problem);
+            }
             List<Map<String, Object>> edges = GSON.fromJson(body.get("edges"), List.class);
             return service.addEdges(edges);
         }
@@ -496,6 +514,10 @@ public class GephiAPIServer implements HttpHandler {
         if ("/graph/edges/remove".equals(uri) && "POST".equals(method)) {
             if (body == null || !body.has("edges")) {
                 return errorResult("Missing 'edges' array");
+            }
+            String problem = batchProblem("edges", body.get("edges"), "source:id", "target:id");
+            if (problem != null) {
+                return errorResult(problem);
             }
             List<Map<String, Object>> edges = GSON.fromJson(body.get("edges"), List.class);
             return service.removeEdges(edges);
@@ -566,6 +588,10 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("updates")) {
                 return errorResult("Missing 'updates' array");
             }
+            String problem = batchProblem("updates", body.get("updates"), "id:id", "attributes:obj");
+            if (problem != null) {
+                return errorResult(problem);
+            }
             List<Map<String, Object>> updates = GSON.fromJson(body.get("updates"), List.class);
             return service.batchSetNodeAttributes(updates);
         }
@@ -616,6 +642,11 @@ public class GephiAPIServer implements HttpHandler {
         if ("/appearance/nodes/color".equals(uri) && "POST".equals(method)) {
             if (body == null || !body.has("nodes")) {
                 return errorResult("Missing 'nodes' array");
+            }
+            String problem = batchProblem("nodes", body.get("nodes"),
+                "id:id", "r:byte!", "g:byte!", "b:byte!", "a:byte");
+            if (problem != null) {
+                return errorResult(problem);
             }
             List<Map<String, Object>> nodes = GSON.fromJson(body.get("nodes"), List.class);
             return service.batchSetNodeColors(nodes);
@@ -920,6 +951,10 @@ public class GephiAPIServer implements HttpHandler {
             if (body == null || !body.has("ids")) {
                 return errorResult("Missing 'ids'");
             }
+            String problem = batchProblem("ids", body.get("ids"));
+            if (problem != null) {
+                return errorResult(problem);
+            }
             String into = body.has("into") ? body.get("into").getAsString() : null;
             return service.mergeNodes(idList(body.get("ids")), into);
         }
@@ -1093,6 +1128,71 @@ public class GephiAPIServer implements HttpHandler {
         }
 
         return errorResult("Unknown endpoint: " + method + " " + uri);
+    }
+
+    /**
+     * What is wrong with the first entry of a list that cannot be read, or null when every entry
+     * can be. Asked before a batch is applied, so a bad entry late in the list does not leave the
+     * entries before it applied. Each {@code spec} is a field and its kind, as {@code "x:num"};
+     * a kind ending in {@code !} must be present. With no spec the list is one of ids.
+     *
+     * <p>A value that is not a list at all is left for the caller to report.
+     */
+    static String batchProblem(String field, com.google.gson.JsonElement list, String... spec) {
+        if (list == null || !list.isJsonArray()) {
+            return null;
+        }
+        int i = -1;
+        for (com.google.gson.JsonElement el : list.getAsJsonArray()) {
+            i++;
+            String at = field + "[" + i + "]";
+            if (spec.length == 0) {
+                String problem = valueProblem("id", el);
+                if (problem != null) {
+                    return at + " " + problem + NOTHING_CHANGED;
+                }
+                continue;
+            }
+            if (!el.isJsonObject()) {
+                return at + " is not an object" + NOTHING_CHANGED;
+            }
+            for (String s : spec) {
+                String name = s.substring(0, s.indexOf(':'));
+                String kind = s.substring(s.indexOf(':') + 1);
+                com.google.gson.JsonElement value = el.getAsJsonObject().get(name);
+                if (value == null || value.isJsonNull()) {
+                    if (kind.endsWith("!")) {
+                        return at + " has no '" + name + "'" + NOTHING_CHANGED;
+                    }
+                    continue;
+                }
+                String problem = valueProblem(kind.replace("!", ""), value);
+                if (problem != null) {
+                    return at + ": '" + name + "' " + problem + NOTHING_CHANGED;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Why a value is not of its kind (id, num, bool, obj or byte), or null when it is. */
+    static String valueProblem(String kind, com.google.gson.JsonElement value) {
+        boolean primitive = value.isJsonPrimitive();
+        boolean number = primitive && value.getAsJsonPrimitive().isNumber()
+            && Double.isFinite(value.getAsDouble());
+        switch (kind) {
+            case "id":
+                return primitive && !value.getAsJsonPrimitive().isBoolean() ? null : "must be text or a number";
+            case "num":
+                return number ? null : "must be a number";
+            case "bool":
+                return primitive && value.getAsJsonPrimitive().isBoolean() ? null : "must be true or false";
+            case "obj":
+                return value.isJsonObject() ? null : "must be an object";
+            default:
+                double d = number ? value.getAsDouble() : -1;
+                return d >= 0 && d <= 255 && d == Math.rint(d) ? null : "must be a whole number from 0 to 255";
+        }
     }
 
     /** The ids in a JSON list as text, so an id written as a number reads as it does elsewhere. */

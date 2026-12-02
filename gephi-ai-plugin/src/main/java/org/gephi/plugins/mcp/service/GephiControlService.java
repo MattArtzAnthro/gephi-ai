@@ -1485,7 +1485,7 @@ public class GephiControlService {
                         skipped++;
                         continue;
                     }
-                    Double w = ed.containsKey("weight") ? ((Number) ed.get("weight")).doubleValue() : 1.0;
+                    Double w = ed.get("weight") != null ? ((Number) ed.get("weight")).doubleValue() : 1.0;
                     boolean directed = !ed.containsKey("directed") || Boolean.TRUE.equals(ed.get("directed"));
                     Object edgeTypeObj = ed.get("edge_type");
                     String edgeType = edgeTypeObj != null ? edgeTypeObj.toString() : null;
@@ -2185,7 +2185,7 @@ public class GephiControlService {
                 int r = ((Number) nc.get("r")).intValue();
                 int g = ((Number) nc.get("g")).intValue();
                 int b = ((Number) nc.get("b")).intValue();
-                int a = nc.containsKey("a") ? ((Number) nc.get("a")).intValue() : 255;
+                int a = nc.get("a") != null ? ((Number) nc.get("a")).intValue() : 255;
                 n.setColor(new Color(r, g, b, a));
                 set++;
             }
