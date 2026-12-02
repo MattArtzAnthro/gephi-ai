@@ -63,6 +63,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   values (keyed `title (id)`) instead of merging.
 - Legends read swatches from colours with an alpha channel (`rgba(...)`); such a group was left
   without a swatch.
+- `gephi_text_to_network` lemmatizes when the NLTK data is installed the way
+  `python -m nltk.downloader` leaves it, with the two corpora zipped. Before, that install was
+  reported as `lemmatization: unavailable` unless the older tagger was also present, and an
+  install with the older tagger and no wordnet was reported as available and then failed on the
+  first text.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

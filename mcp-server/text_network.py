@@ -37,17 +37,21 @@ def _probe_lemmatizer() -> bool:
         import nltk
     except ImportError:
         return False
-    try:
-        nltk.data.find("corpora/wordnet")
-        nltk.data.find("corpora/omw-1.4")
-        nltk.data.find("taggers/averaged_perceptron_tagger_eng")
-    except LookupError:
-        try:
-            # older nltk releases shipped the tagger under this name
-            nltk.data.find("taggers/averaged_perceptron_tagger")
-        except LookupError:
-            return False
-    return True
+
+    def has(*names: str) -> bool:
+        for name in names:
+            try:
+                nltk.data.find(name)
+                return True
+            except LookupError:
+                continue
+        return False
+
+    # The downloader leaves both corpora zipped, and find() does not look inside a zip for the
+    # bare name. Older nltk releases shipped the tagger under the second name.
+    return (has("corpora/wordnet", "corpora/wordnet.zip")
+            and has("corpora/omw-1.4", "corpora/omw-1.4.zip")
+            and has("taggers/averaged_perceptron_tagger_eng", "taggers/averaged_perceptron_tagger"))
 
 
 def _lemmatization_available() -> bool:
