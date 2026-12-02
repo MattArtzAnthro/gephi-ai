@@ -84,6 +84,14 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - **`gephi_create_regex_column` refuses a name that is taken.** Asked for a column whose name
   already existed, it answered "Created boolean match column" although Gephi had created
   nothing, so the next step read the old column as if it held the matches. (Gephi plugin)
+- **`gephi_merge_nodes` keeps the node it merges into.** The merge made a new node with the id
+  `0`, no label and no values, and removed every node named, so `into` did not pick the id that
+  survives and a merge of labelled nodes left an unlabelled one. The node named by `into`, or the
+  first id given, now survives with its id, label, values, position and colour, and takes the
+  others' edges with their weight, direction, label, colour and values. An edge that would repeat
+  one the survivor already has is dropped, and the reply counts `edges_moved` and
+  `edges_dropped`. A merge that names fewer than two different nodes is refused; it used to
+  replace the one node with an empty one. (Gephi plugin)
 
 ### Changed
 

@@ -7294,7 +7294,16 @@ public class GephiControlService {
         return detectDuplicatesCore(gm, target, columnId, caseSensitive);
     }
 
-    /** Merge several nodes into one, reassigning edges; deletes the merged-away nodes. */
+    /**
+     * Merges nodes into one of them: {@code intoId}, or the first id given. The survivor keeps
+     * its id, label, values, position and colour. Every edge of the others is moved to it with
+     * its type, weight, direction, label, colour and values. An edge that would repeat one the
+     * survivor already has of that type is dropped, and an edge between two merged nodes becomes
+     * a self-loop, as in Gephi's own merge.
+     *
+     * <p>Gephi's GraphElementsController.mergeNodes is not used: it makes a new node with a new
+     * id, no label and no values, so none of the ids given survived the merge.
+     */
     public JsonObject mergeNodes(java.util.List<String> ids, String intoId) {
         GraphModel gm = currentGraphModel();
         if (gm == null) {
@@ -7303,36 +7312,62 @@ public class GephiControlService {
         if (ids == null || ids.isEmpty()) {
             return error("Missing 'ids'");
         }
-        org.gephi.datalab.api.GraphElementsController gec =
-            Lookup.getDefault().lookup(org.gephi.datalab.api.GraphElementsController.class);
-        if (gec == null) {
-            return error("No datalab controller available");
-        }
         Graph g = gm.getGraph();
-        java.util.List<Node> nodes = new java.util.ArrayList<>();
-        for (String id : ids) {
-            Node n = nodeById(g, id);
-            if (n == null) {
-                return error("Node not found: " + id);
-            }
-            nodes.add(n);
-        }
-        Node into = intoId != null ? nodeById(g, intoId) : nodes.get(0);
-        if (into == null) {
-            return error("Merge target node not found: " + intoId);
-        }
+        lockWrite(g);
         try {
-            // Empty column/strategy arrays: reassign edges and keep the `into` node's
-            // own attribute values (no per-column value merge). Passing null throws
-            // an NPE inside the controller (it reads columns.length).
-            Node result = gec.mergeNodes(g, nodes.toArray(new Node[0]), into,
-                new Column[0], new org.gephi.datalab.spi.rows.merge.AttributeRowsMergeStrategy[0], true);
-            JsonObject r = success("Merged " + nodes.size() + " nodes");
-            r.addProperty("into", result != null ? String.valueOf(result.getId()) : String.valueOf(into.getId()));
+            java.util.Set<Node> nodes = new java.util.LinkedHashSet<>();
+            for (String id : ids) {
+                Node n = nodeById(g, id);
+                if (n == null) {
+                    return error("Node not found: " + id);
+                }
+                nodes.add(n);
+            }
+            Node into = intoId != null ? nodeById(g, intoId) : nodes.iterator().next();
+            if (into == null) {
+                return error("Merge target node not found: " + intoId);
+            }
+            nodes.add(into);
+            if (nodes.size() < 2) {
+                return error("Give at least two different nodes to merge");
+            }
+            Column[] edgeColumns = gm.getEdgeTable().toArray();
+            int moved = 0;
+            int dropped = 0;
+            for (Node n : nodes) {
+                if (n == into) {
+                    continue;
+                }
+                for (Edge e : g.getEdges(n).toArray()) {
+                    Node s = nodes.contains(e.getSource()) ? into : e.getSource();
+                    Node t = nodes.contains(e.getTarget()) ? into : e.getTarget();
+                    if (edgeTaken(g, s, t, e.getType(), e.isDirected())) {
+                        dropped++;
+                        continue;
+                    }
+                    Edge copy = gm.factory().newEdge(s, t, e.getType(), e.isDirected());
+                    for (Column c : edgeColumns) {
+                        Object value = c.isReadOnly() ? null : e.getAttribute(c);
+                        if (value != null) {
+                            copy.setAttribute(c, value);
+                        }
+                    }
+                    copy.setColor(e.getColor());
+                    g.addEdge(copy);
+                    moved++;
+                }
+                g.removeNode(n);
+            }
+            JsonObject r = success("Merged " + nodes.size() + " nodes into " + into.getId());
+            r.addProperty("into", String.valueOf(into.getId()));
             r.addProperty("merged_count", nodes.size());
+            r.addProperty("edges_moved", moved);
+            r.addProperty("edges_dropped", dropped);
             return r;
         } catch (Exception e) {
             return failure("Merge failed: ", e);
+        } finally {
+            unlockWrite(g);
         }
     }
 
