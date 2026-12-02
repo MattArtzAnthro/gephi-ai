@@ -36,6 +36,20 @@ of network, and checks each property after the calls that could break it:
                            graph or fails naming the time column Gephi's GEXF exporter cannot
                            write; after that column is converted to text, the profile reads it
 
+On a small graph with an edge column and a numeric node column (the legend network):
+
+    edge_colour_drawn      colouring edges by a column leaves the export drawing each edge in its
+                           own colour (preview edge.color "original"), not a blend of its nodes'
+    legend_keys_all        the legend keys ranking colour, edge colour (one swatch per group)
+                           and edge width
+    key_matches_map        in an exported PNG, every edge is drawn nearer its own group's swatch
+                           than any other group's: the map shows what the key says
+    ranking_key_matches    the gradient's ends are the colours Gephi gave the lowest- and
+                           highest-scoring nodes
+    figure_keys_all        gephi_export_figure keys the same three channels, with no warning
+    legend_follows_setting with edge.color set back to "mixed", the legend drops the edge colour
+                           key and says why
+
 Every network gets its own project, so this DISCARDS the project open in that Gephi. Run it
 against a second Gephi on its own port (see live_smoke_test.py for the command); GEPHI_API_URL
 must be set, so it never reaches a Gephi on the default port by accident:
@@ -314,11 +328,136 @@ async def check_event_log(workdir: Path) -> list[tuple[str, bool, str]]:
                                    f"{second.get('nodes')} nodes read")]
 
 
+LEGEND_NODES = {"a": (-200, 0, 1), "b": (-100, 150, 3), "c": (100, 150, 5),
+                "d": (200, 0, 7), "e": (100, -150, 9), "f": (-100, -150, 2)}
+LEGEND_EDGES = [("a", "b", "kin", 1), ("b", "c", "work", 4), ("c", "d", "kin", 2),
+                ("d", "e", "work", 3), ("e", "f", "kin", 1), ("f", "a", "work", 5)]
+
+
+def legend_gexf() -> str:
+    """Six nodes on a hexagon (fixed positions, so no layout runs), each with a score; six
+    ties, each a kind and a weight."""
+    nodes = "".join(
+        f'<node id="{n}" label="{n.upper()}"><attvalues><attvalue for="score" value="{s}"/>'
+        f'</attvalues><viz:position x="{x}" y="{y}" z="0"/><viz:size value="12"/></node>'
+        for n, (x, y, s) in LEGEND_NODES.items())
+    edges = "".join(
+        f'<edge id="{i}" source="{s}" target="{t}" weight="{w}"><attvalues>'
+        f'<attvalue for="kind" value="{k}"/></attvalues></edge>'
+        for i, (s, t, k, w) in enumerate(LEGEND_EDGES))
+    return ('<?xml version="1.0" encoding="UTF-8"?><gexf xmlns="http://gexf.net/1.3" '
+            'xmlns:viz="http://gexf.net/1.3/viz" version="1.3"><graph defaultedgetype="undirected">'
+            '<attributes class="node"><attribute id="score" title="score" type="double"/>'
+            '</attributes><attributes class="edge"><attribute id="kind" title="kind" '
+            f'type="string"/></attributes><nodes>{nodes}</nodes><edges>{edges}</edges>'
+            '</graph></gexf>')
+
+
+def _rgb(hex_colour: str) -> tuple[int, int, int]:
+    return tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+def _gap(a: tuple[int, ...], b: tuple[int, ...]) -> float:
+    return sum((x - y) ** 2 for x, y in zip(a, b, strict=False)) ** 0.5
+
+
+async def check_legends(workdir: Path) -> list[tuple[str, bool, str]]:
+    """What a legend keys against what the exported map draws, on the legend network."""
+    from PIL import Image
+
+    import figure
+    from gephi_mcp_viewer import parse_gexf
+
+    results: list[tuple[str, bool, str]] = []
+
+    def record(prop: str, ok: Any, detail: str = "") -> None:
+        results.append((prop, bool(ok), detail))
+
+    path = workdir / "legend.gexf"
+    path.write_text(legend_gexf(), encoding="utf-8")
+    await call(g.gephi_create_project, name="legend network")
+    imported = await call(g.gephi_import_file, file=str(path))
+    if not imported.get("success"):
+        return [("import", False, str(imported)[:200])]
+    await call(g.gephi_set_preview_settings,
+               settings={"edge.color": "mixed", "edge.curved": False, "edge.opacity": 100.0})
+
+    coloured = await call(g.gephi_color_edges_by_partition, column="kind")
+    await call(g.gephi_color_by_ranking, column="score")
+    await call(g.gephi_edge_thickness_by_weight, min_thickness=4, max_thickness=8)
+    preview = (await call(g.gephi_get_preview_settings)).get("settings", {})
+    record("edge_colour_drawn", coloured.get("success") and preview.get("edge.color") == "original",
+           f"edge.color {preview.get('edge.color')!r}; note: {bool(coloured.get('preview_note'))}")
+
+    legend = await call(g.gephi_export_legend, file=str(workdir / "legend.svg"))
+    items = {i["channel"]: i for i in legend.get("items", [])}
+    swatches = items.get("edge colour", {}).get("groups", {})
+    record("legend_keys_all",
+           legend.get("success") and set(items) == {"edge colour", "node colour", "edge width"}
+           and set(swatches) == {"kin", "work"} and "left_out" not in legend,
+           f"channels {sorted(items)}, edge groups {sorted(swatches)}")
+
+    png = workdir / "legend_map.png"
+    await call(g.gephi_export_png, file=str(png), width=1200, height=1200)
+    exported = await g._export_gexf_inline()
+    graph = parse_gexf(exported["content"], max_nodes=10**9)
+    image = Image.open(png).convert("RGB")
+    to_pixel = figure.position_transform(graph["nodes"], figure.content_box(image))
+    where = {n["key"]: (n["x"], n["y"]) for n in graph["nodes"]}
+    wrong = []
+    for s, t, kind, _ in LEGEND_EDGES:
+        if to_pixel is None or kind not in swatches:
+            wrong.append(f"{s}-{t}: no transform or swatch")
+            continue
+        (x1, y1), (x2, y2) = where[s], where[t]
+        cx, cy = to_pixel((x1 + x2) / 2, (y1 + y2) / 2)
+        near: list[tuple[int, ...]] = [
+            tuple(image.getpixel((int(cx) + dx, int(cy) + dy)))  # type: ignore[arg-type]
+            for dx in range(-4, 5) for dy in range(-4, 5)
+            if 0 <= int(cx) + dx < image.width and 0 <= int(cy) + dy < image.height]
+        mine = min(_gap(p, _rgb(swatches[kind])) for p in near)
+        others = min(_gap(p, _rgb(c)) for k, c in swatches.items() if k != kind for p in near)
+        if not mine < 40 < others:
+            wrong.append(f"{s}-{t} {kind}: {mine:.0f} from its swatch, {others:.0f} from another")
+    record("key_matches_map", not wrong, "; ".join(wrong) or f"{len(LEGEND_EDGES)} edges as keyed")
+
+    palette = items.get("node colour", {}).get("palette", [])
+    by_score = sorted(graph["nodes"], key=lambda n: float(n["attributes"]["score"]))
+    ends = [figure._rgb(palette[0]) if palette else None,
+            figure._rgb(palette[-1]) if palette else None]
+
+    def drawn(node: dict[str, Any]) -> tuple[int, ...]:
+        return tuple(int(v) for v in node["color"].split("(")[1].rstrip(")").split(",")[:3])
+
+    record("ranking_key_matches",
+           bool(palette) and drawn(by_score[0]) == ends[0] and drawn(by_score[-1]) == ends[1],
+           f"key {palette}, lowest {drawn(by_score[0])}, highest {drawn(by_score[-1])}")
+
+    fig = await call(g.gephi_export_figure, file=str(workdir / "legend_fig"),
+                     title="Legend network", notes=["live check"])
+    channels = sorted(c["channel"] for c in fig.get("channels", []))
+    edge_warning = [w for w in fig.get("warnings", []) if "edge.color" in w]
+    record("figure_keys_all", fig.get("success") and channels == sorted(items) and not edge_warning,
+           f"channels {channels}")
+
+    await call(g.gephi_set_preview_settings, settings={"edge.color": "mixed"})
+    blended = await call(g.gephi_export_legend, file=str(workdir / "legend_blended.svg"))
+    kept = sorted(i["channel"] for i in blended.get("items", []))
+    record("legend_follows_setting",
+           blended.get("success") and "edge colour" not in kept and "mixed" in
+           str(blended.get("left_out")), f"kept {kept}")
+    return results
+
+
 async def main() -> int:
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         print("\n== dated event log (CSV): 1500 rows")
         for prop, ok, detail in await check_event_log(Path(tmp)):
+            failures += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  {prop:22s} {detail}")
+        print("\n== legend network: 6 nodes, 6 edges, an edge column and a numeric node column")
+        for prop, ok, detail in await check_legends(Path(tmp)):
             failures += not ok
             print(f"  {'PASS' if ok else 'FAIL'}  {prop:22s} {detail}")
         for name, graph in networks().items():
