@@ -236,3 +236,30 @@ def test_r2_6_2000_nodes_and_10000_edges_are_counted_within_30_seconds():
     brokerage.roles(g, groups)
     elapsed = time.perf_counter() - start
     assert elapsed < 30, f"took {elapsed:.1f} s"
+
+
+# ─── Gaps mutation testing found ──────────────────────────────────────────────
+
+def test_a_tie_with_no_weight_counts_as_weight_one():
+    raw = [{"source": "a", "target": "b"}, {"source": "b", "target": "c", "weight": None},
+           {"source": "a", "target": "c", "weight": 1.0}, {"source": "c", "target": "d"}]
+    g, _ = brokerage.build_graph(["a", "b", "c", "d"], raw, False)
+    assert [g[s][t]["weight"] for s, t in [("a", "b"), ("b", "c"), ("c", "d")]] == [1.0] * 3
+    ones = build([("a", "b"), ("b", "c"), ("a", "c"), ("c", "d")])
+    assert brokerage.holes(g, weighted=True) == brokerage.holes(ones, weighted=True)
+
+
+def test_every_self_loop_and_every_repeat_is_counted():
+    raw = edges([("a", "a"), ("b", "b"), ("a", "b"), ("a", "b"), ("b", "a")])
+    _, set_aside = brokerage.build_graph(["a", "b"], raw, False)
+    assert set_aside == {"self_loops": 2, "repeated_ties": 2}
+
+
+def test_top_per_role_orders_by_count_then_id_whatever_the_order_given():
+    counts = {"z": {"liaison": 1, "total": 1}, "m": {"liaison": 3, "total": 3},
+              "b": {"liaison": 1, "total": 1}, "q": {"liaison": 0, "total": 0}}
+    top = brokerage.top_per_role(counts, ["liaison"], top=10)
+    assert top["liaison"] == [{"id": "m", "count": 3}, {"id": "b", "count": 1},
+                              {"id": "z", "count": 1}]
+    assert brokerage.top_per_role(counts, ["liaison"], top=2)["total"] == [
+        {"id": "m", "count": 3}, {"id": "b", "count": 1}]
