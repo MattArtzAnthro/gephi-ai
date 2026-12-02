@@ -1,0 +1,46 @@
+# Implementation Plan
+
+## Progress Summary
+- **Total Tasks**: 5
+- **Completed**: 1
+- **Remaining**: 4
+- **Progress**: 20%
+
+---
+
+## Completed Tasks ✔
+
+_Completed tasks are ticked in place below._
+
+---
+
+## Pending Tasks
+
+### Phase 1: The statistics
+
+- [x] 1. `chance.simple_graph` and `chance.mixing`
+  - Test first: tests/test_chance.py::test_r1_1_two_triangles_and_a_bridge_have_the_hand_e_i_index (fails: no module yet)
+  - E-I overall and per group, categorical and numeric assortativity, missing values, refusals
+  - Vectorised label shuffles with a reported seed, chance entries, two-sided share
+  - Requirements: [R1.1], [R1.2], [R1.3], [R1.4], [R1.5], [R1.6], [R2.1], [R2.2], [R2.3], [R2.4], [R2.5], [R4.3]
+
+- [ ] 2. `chance.structure`
+  - Test first: tests/test_chance.py::test_r3_1_every_rewired_graph_keeps_every_degree (fails: no function yet)
+  - A chain of degree-preserving rewirings, directed and undirected; clustering and Louvain modularity against them
+  - Requirements: [R3.1], [R3.2], [R3.3], [R3.4], [R3.5], [R3.6], [R3.7]
+
+- [ ] 3. The reporting sentence
+  - Test first: tests/test_chance.py::test_r5_2_a_share_above_0_05_is_never_called_different_from_chance (fails: no sentence yet)
+  - Requirements: [R5.1], [R5.2]
+
+### Phase 2: The tools
+
+- [ ] 4. `_read_whole_graph`, `gephi_group_mixing` and `gephi_compare_to_random`
+  - Test first: tests/test_chance_tools.py::test_r4_1_only_get_requests_reach_gephi (fails: no tools yet)
+  - Move the whole-graph read out of `gephi_edge_sensitivity`; edge limits; ledger entries
+  - Requirements: [R4.1], [R4.2], [R4.4], [R5.3]
+
+- [ ] 5. The claim-verifier and the docs
+  - Test first: tests/test_chance_tools.py::test_r5_4_the_claim_verifier_routes_group_and_cluster_claims_here (fails: not documented yet)
+  - Agent tool list and prose, Codex verify-claim skill, both claim-verification and tool-reference copies, counts, CHANGELOG
+  - Requirements: [R5.4], [R5.5]
