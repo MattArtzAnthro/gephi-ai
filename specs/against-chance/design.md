@@ -1,0 +1,179 @@
+# Design Document
+
+## Overview
+
+Two read-only tools, computed in the server from one read of the whole graph:
+
+- `gephi_group_mixing(column, numeric=False, permutations=1000, seed=None)`: the E-I index, overall
+  and per group, plus assortativity. Each whole-graph measure is compared with the same measure
+  after shuffling the group labels across nodes [R1, R2].
+- `gephi_compare_to_random(rewirings=100, seed=None)`: average clustering and Louvain modularity
+  compared with graphs rewired so that every node keeps its degree [R3].
+
+A new module, `chance.py`, holds the statistics, so they can be tested without Gephi. It uses
+networkx for the graph, the rewiring, clustering and Louvain, and numpy for the label shuffles. Both
+are already runtime dependencies. The tools reuse the whole-graph read that
+`gephi_edge_sensitivity` already performs. That read moves into a shared helper,
+`_read_whole_graph`, so the refusal of a partial read [R4.2] is written once.
+
+Key decisions:
+- **Shuffles are vectorised.** The ties are fixed, so each shuffle only relabels the two ends of
+  each tie. With the ends as numpy index arrays, a shuffle costs one permutation and a few array
+  operations, and 10,000 shuffles of a 10,000-tie graph take well under a second.
+- **Observed values come from the same code as the shuffles.** The observed E-I index and
+  assortativity are computed by the vectorised functions, and the tests hold those to networkx's
+  own functions within 1e-9 [R1.3, R1.4]. Any error in the vectorised version therefore shows up
+  as a mismatch with networkx.
+- **Rewired graphs form one chain.** The first rewired graph comes after a burn-in of 10 × E swaps,
+  and each later one after another E swaps from the one before. This is the standard way to sample
+  degree-preserving graphs, and it meets the 60-second budget [R3.7], where 10 × E fresh swaps per
+  graph would not. networkx's `double_edge_swap` and `directed_edge_swap` keep the graph simple
+  [R3.3] and keep in-degree and out-degree [R3.2].
+- **The share is never 0.** It is reported as (k + 1) / (n + 1), where k counts the chance results
+  at least as extreme as the observed one [R2.3].
+
+## Architecture
+
+```mermaid
+flowchart LR
+  T1[gephi_group_mixing] --> R[_read_whole_graph]
+  T2[gephi_compare_to_random] --> R
+  E[gephi_edge_sensitivity] --> R
+  R -->|GET /graph/nodes, GET /graph/edges| G[(Gephi plugin)]
+  T1 --> C1[chance.mixing]
+  T2 --> C2[chance.structure]
+  C1 --> L[(LEDGER analyses)]
+  C2 --> L
+```
+
+Only GET requests reach Gephi [R4.1].
+
+## Components and Interfaces
+
+### `mcp-server/chance.py` (new)
+
+```python
+class ChanceError(ValueError): ...
+
+def simple_graph(node_ids, edges, directed) -> tuple[nx.Graph | nx.DiGraph, dict]
+    """A simple graph, with self-loops and repeated ties set aside and counted [R4.3]."""
+
+def mixing(graph, values: dict[str, Any], *, numeric: bool, permutations: int,
+           seed: int) -> dict
+def structure(graph, *, rewirings: int, seed: int) -> dict
+```
+
+`mixing` drops nodes with no value, and the ties touching them, and counts both [R1.5]. It refuses
+fewer than two groups, or fewer than two distinct numbers [R1.6], and a numeric column holding
+something that is not a number. It returns:
+- `observed`: `ei` and `assortativity` (categorical), or `assortativity` (numeric);
+- `groups`: per-group E-I, internal and external tie counts, and size [R1.2];
+- `chance`: per measure `{observed, mean, low, high, share}` [R2.2, R2.3];
+- `left_out`: the counts of nodes and ties with no value.
+
+`structure` returns `chance` entries for `clustering` and `modularity` [R3.4, R3.5], plus the
+number of swaps made.
+
+Defaults and bounds live in the module: `PERMUTATIONS = 1000` (100 to 10,000) [R2.4] and
+`REWIRINGS = 100` (20 to 1,000) [R3.6]. A seed is always used and reported: when none is given,
+one is drawn and returned, so any run can be repeated [R2.5].
+
+### Tools (in `gephi_mcp.py`)
+
+Each tool:
+1. checks its bounds;
+2. reads the graph with `_read_whole_graph(node_columns=[column] or [])`;
+3. refuses above the edge limit [R4.4]: `CHANCE_MAX_EDGES = 200_000` for mixing,
+   `STRUCTURE_MAX_EDGES = 20_000` for rewiring, the size at which 100 rewirings stay near a minute;
+4. builds the simple graph, runs the module, and adds the reporting sentence [R5.1, R5.2];
+5. records the run in the ledger [R5.3].
+
+A group value is found on a node by the column's id or title, normalised the same way the viewer
+matches columns. The plugin keys attributes by title, while a caller may pass either.
+
+### Reporting sentence (`chance.sentence`)
+
+Mixing example: "E-I index −0.42 (ties mostly inside groups). With the group labels shuffled 1,000
+times, 95% of values fell between −0.11 and 0.09; 1 in 1,001 was as far from the shuffled mean
+(share 0.001)." When the share is above 0.05, the sentence instead says the value "is within what
+shuffled labels produce" and never calls the pattern different from chance [R5.2].
+
+### Ledger and docs
+
+`_ANALYSES` gains `group_mixing` and `random_comparison`, each recorded with its column, count,
+seed and shares [R5.3]. The claim-verifier agent's tool list and prose, the Codex verify-claim
+skill, and both copies of `claim-verification.md` route "groups keep to themselves" claims to
+`gephi_group_mixing`, and claims about clustering or communities to `gephi_compare_to_random`
+[R5.4]. Both copies of `tool-reference.md` document both tools [R5.5].
+
+## Data Models
+
+| Item | Shape | Rule |
+|---|---|---|
+| chance entry | `{observed, mean, low, high, share}` | `low` and `high` are the 2.5th and 97.5th percentiles of the chance values; `share` is (k + 1) / (n + 1) |
+| mixing share | two-sided | k counts chance values with \|v − mean\| ≥ \|observed − mean\| |
+| structure share | one-sided | k counts rewired values ≥ observed |
+| result | `{success, column?, numeric?, graph: {nodes, edges, directed}, observed, groups?, chance, permutations or rewirings, seed, left_out?, set_aside, notes, sentence}` | |
+
+## State and Invariants
+
+The only state kept is the ledger entry, appended after a successful run. Nothing in Gephi is
+written. Invariants:
+- no request other than GET reaches Gephi [R4.1];
+- a result describes the whole graph, or there is no result [R4.2];
+- every rewired graph has the observed graph's degree sequence (in and out separately when
+  directed), with no self-loop and no parallel edge [R3.1, R3.2, R3.3];
+- the share is in (0, 1] [R2.3];
+- the same graph and seed give the same numbers [R2.5].
+
+## Error Handling
+
+| Criterion | Condition | User sees |
+|---|---|---|
+| R1.6 | fewer than two groups, or two distinct numbers, among valued nodes | "Column X has one group among the measured nodes, so mixing between groups is undefined." |
+| — | numeric column holds a non-number | "Column X holds values that are not numbers (e.g. 'north'); measure it as categories (numeric=false)." |
+| — | no node has a value | "No node has a value in column X. Check the column name with gephi_get_columns." |
+| R2.4 | permutations outside 100 to 10,000 | "permutations must be between 100 and 10,000." |
+| R3.6 | rewirings outside 20 to 1,000 | "rewirings must be between 20 and 1,000." |
+| R4.2 | partial read | the existing edge-sensitivity message |
+| R4.4 | over the edge limit | "The graph has N edges; this comparison handles up to M. Compare a component or an ego network in its own workspace." |
+| — | graph too small or too dense to rewire | "This graph cannot be rewired while keeping every degree (too few edges, or too dense), so there is no comparison to make." |
+
+## Testing Strategy
+
+Unit tests use small graphs whose answers can be worked out by hand, and networkx as the reference
+implementation. Tool tests use the edge-sensitivity `Recorder` double for the plugin's two GET
+endpoints. The spec marker is `Spec: specs/against-chance`.
+
+| Criterion | Layer | What the test checks |
+|---|---|---|
+| R1.1 | unit | two triangles joined by one tie, groups by triangle: E-I = (1 − 6) / 7 |
+| R1.2 | unit | per-group E-I on the same graph equals the hand values |
+| R1.3 | unit | categorical assortativity equals networkx's within 1e-9, undirected and directed |
+| R1.4 | unit | numeric assortativity equals networkx's within 1e-9 |
+| R1.5 | unit | a node with no value: it and its ties are left out and counted |
+| R1.6 | unit | one group refused; one distinct number refused |
+| R2.1 | unit (property) | every shuffle keeps each group's size, and the shuffled labels are a permutation of the observed |
+| R2.2 | unit | the result carries observed, mean and the 2.5 to 97.5 percentile range of the shuffles |
+| R2.3 | unit | a perfectly sorted graph gets the minimum share 1 / (n + 1), never 0 |
+| R2.4 | unit | 99 and 10,001 refused; 1,000 is the default |
+| R2.5 | unit | same seed, same numbers; a drawn seed is reported and repeats |
+| R3.1 | unit (property) | each rewired graph keeps every node's degree |
+| R3.2 | unit (property) | directed: in-degree and out-degree kept |
+| R3.3 | unit (property) | no self-loop and no parallel edge in any rewired graph |
+| R3.4 | unit | a ring lattice's clustering is far above the rewired graphs', with share 1 / (n + 1) |
+| R3.5 | unit | two dense groups: modularity above the rewired graphs'; the entry has observed, mean, low, high and share |
+| R3.6 | unit | 19 and 1,001 refused; 100 is the default |
+| R3.7 | unit | 2,000 nodes and 10,000 edges, 100 rewirings, under 60 s |
+| R4.1 | unit (tool) | every request is a GET |
+| R4.2 | unit (tool) | a short node or edge read is refused |
+| R4.3 | unit | self-loops and repeated ties are set aside and counted |
+| R4.4 | unit (tool) | over the limit: refused, naming the limit |
+| R5.1 | unit | the sentence holds the observed value, the range and the count |
+| R5.2 | unit | at share 0.3 the sentence says "within what shuffled labels produce" |
+| R5.3 | unit (tool) | the receipt's analyses entry has the test, column, count, seed and share |
+| R5.4 | unit (docs) | the agent's tool list holds both tools, and both claim-verification copies name each tool beside its claim |
+| R5.5 | unit (docs) | each tool and each of its parameters appears in both tool-reference copies |
+
+No user-facing surface beyond the tool result, so no browser or app verification is needed. A live
+run in a second Gephi checks both tools against the real plugin before release.
