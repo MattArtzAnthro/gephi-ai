@@ -115,6 +115,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
     of 400 documents and a million words take 0.3 s where they took 7.1 s. The corpus is read once
     for all the words, where it was searched once for each. End to end, a corpus of 300 documents
     and 240,000 words takes 9.1 s where it took 10.8 s (16% less); the rest is NLTK's tagger.
+- The Gephi plugin's tests now run 87.4% of its lines and 81.1% of its branches, up from 67.2%
+  and 58.1%: each endpoint is called over a real connection and its status, reply and the graph
+  afterwards are checked, including every missing or unreadable field, the workspace lifecycle,
+  graph edits, columns, filters, preview settings, exports and the server panel's start and stop.
+  The coverage floors rise from 58% to 86% for lines and from 50% to 79% for branches, below the
+  measured figures because CI measures them on Linux.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

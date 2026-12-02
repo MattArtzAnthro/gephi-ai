@@ -37,8 +37,8 @@
         <spotbugs.exclude>spotbugs-exclude.xml</spotbugs.exclude>
         <netbeans.version>RELEASE290</netbeans.version>
         <!-- Coverage floors for the jacoco check below; they only ever move up. -->
-        <coverage.line.minimum>0.58</coverage.line.minimum>
-        <coverage.branch.minimum>0.50</coverage.branch.minimum>
+        <coverage.line.minimum>0.86</coverage.line.minimum>
+        <coverage.branch.minimum>0.79</coverage.branch.minimum>
     </properties>
 
     <repositories>
