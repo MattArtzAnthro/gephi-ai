@@ -158,6 +158,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - `gephi_profile_graph` reports the median degree as the median. With an even number of nodes it
   gave the lower of the two middle degrees, so a path of four nodes (degrees 1, 2, 2, 1) read 1
   where the median is 1.5. `gephi_whatif`'s `median_degree` follows.
+- `gephi_profile_graph`'s degree centralization stays between 0 and 1. It counted every tie at a
+  node, so a star whose ties were stored in both directions scored 2.0, and repeated ties and
+  self-loops pushed other graphs past 1. It now counts each node's distinct contacts, which is
+  what Freeman's measure is defined on; a graph with one tie per pair and no direction reads as
+  before.
 
 ### Changed
 

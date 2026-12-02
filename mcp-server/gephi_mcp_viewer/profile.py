@@ -217,6 +217,16 @@ def structural_profile(graph: dict) -> dict:
     isolates = sum(1 for d in degrees if d == 0)
     top_share = (sum(degrees[: max(1, n // 20)]) / (2 * seen_pairs)) if seen_pairs else 0.0
 
+    # Freeman's centralization compares a graph with a star, and is defined on the number of
+    # distinct other nodes each node is tied to. Counting a tie stored in both directions, a
+    # repeated tie or a self-loop more than once put a star above the maximum of 1.
+    neighbours: dict[str, set[str]] = {}
+    for s, t in seen_edges:
+        if s != t:
+            neighbours.setdefault(s, set()).add(t)
+            neighbours.setdefault(t, set()).add(s)
+    contacts = [len(neighbours.get(k, ())) for k in nodes]
+
     assortativity = _assortativity([(deg[s], deg[t]) for s, t in seen_edges])
     k_mean = (2 * seen_pairs / n) if n else 0.0
     k2_mean = (sum(d * d for d in degrees) / n) if n else 0.0
@@ -250,7 +260,7 @@ def structural_profile(graph: dict) -> dict:
             "giant_share": round(comp_sizes[0] / n, 3) if n else 0.0,
         },
         "centralization": {
-            "degree": (round(dc, 3) if (dc := freeman_degree_centralization(degrees, n))
+            "degree": (round(dc, 3) if (dc := freeman_degree_centralization(contacts, n))
                        is not None else None),
         },
         "isolates": isolates,

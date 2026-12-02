@@ -2735,6 +2735,10 @@ async def gephi_profile_graph(include_slow: bool = False) -> str:
     on them before choosing layout parameters. One call = one approval prompt
     instead of six.
 
+    centralization.degree is Freeman's degree centralization, from 0 (every node has as many
+    contacts as any other) to 1 (a star). It counts each node's distinct contacts: direction,
+    repeated ties and self-loops are set aside. Null below three nodes.
+
     `type_signals` lists what the structure suggests about the KIND of network: two_mode
     (the nodes split into two sets with ties only between them), all_ties_returned (a
     directed graph where every tie has its reverse, usually mutual ties stored both ways),
