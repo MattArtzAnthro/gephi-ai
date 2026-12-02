@@ -32,7 +32,7 @@ whose contacts are otherwise unconnected rather than relying on betweenness.
 
 #### Acceptance Criteria
 1. WHEN the user asks for structural holes THEN the server SHALL report each node's Burt constraint, equal to networkx's `constraint` on the same graph within 1e-9.
-2. WHEN the user asks for structural holes THEN the server SHALL report each node's effective size, equal to networkx's `effective_size` on the same graph within 1e-9.
+2. WHEN the user asks for structural holes THEN the server SHALL report each node's effective size by Burt's definition (each contact counts 1 less its redundancy, where the contact's tie to a third party is scaled by the contact's own strongest tie), equal within 1e-9 to networkx's `effective_size` asked one node at a time, on every node with an outgoing tie when every weight is positive.
 3. WHERE the user asks for weighted measures THEN the server SHALL use edge weights as tie strength, matching networkx called with `weight="weight"`.
 4. IF a node has no ties THEN the server SHALL report its constraint and effective size as undefined, and SHALL NOT report them as 0.
 5. WHEN the measures complete THEN the result SHALL list the nodes with the lowest constraint first, up to the number the user asks for (10 by default).

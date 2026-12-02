@@ -5143,8 +5143,8 @@ async def gephi_brokerage(group_column: str | None = None, weighted: bool = Fals
     Betweenness counts shortest paths through a node; it does not say whether the node's
     contacts are otherwise unconnected, or which groups it joins. This measures both:
       - constraint (low = the node's contacts are not tied to each other, so it spans holes) and
-        effective size (contacts minus their redundancy), from networkx, for every node; a node
-        with no ties has neither (null, never 0).
+        effective size (contacts minus their redundancy, by Burt's definition), for every
+        node; a node with no ties has neither (null, never 0).
       - with group_column, each node's count of open two-step paths a -> v -> c (a and c not
         tied) in each role: coordinator (all three in one group), itinerant (a and c share a
         group v is outside), representative (v carries its group's ties out), gatekeeper (v

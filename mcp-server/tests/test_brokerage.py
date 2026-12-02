@@ -2,10 +2,13 @@
 
 Spec: specs/brokerage
 
-networkx is the reference for constraint and effective size. Roles are checked against hand
-counts on small graphs and against a brute-force count over every ordered triple.
+networkx is the reference for constraint. Effective size is held to Burt's definition, written
+out below as a loop and checked against networkx's one-node-at-a-time computation and a hand
+count. Roles are checked against hand counts on small graphs and against a brute-force count over
+every ordered triple.
 """
 
+import math
 import random
 
 import networkx as nx
@@ -43,6 +46,44 @@ def reference(pairs, directed, weights=None):
     return g
 
 
+def burt_effective_size(g, weight=None):
+    """Burt's effective size, one node at a time, as a reference.
+
+    A contact j of node i counts 1 less its redundancy: the sum over i's other contacts q of i's
+    share of its tie strength on q, times j's tie to q over j's strongest tie. Tie strength is
+    mutual (both directions added). A contact is a node with positive tie strength; a node with
+    none has no measure.
+    """
+    directed = g.is_directed()
+
+    def neighbours(u):
+        found = set(g.predecessors(u)) | set(g.successors(u)) if directed else set(g[u])
+        return found - {u}
+
+    def strength(u, v):
+        x = 0.0
+        for a, b in ((u, v), (v, u)) if directed else ((u, v),):
+            if g.has_edge(a, b):
+                x += 1.0 if weight is None else g[a][b][weight]
+        return x
+
+    out = {}
+    for i in g:
+        tie = {j: strength(i, j) for j in neighbours(i)}
+        total = sum(tie.values())
+        if total == 0:
+            out[i] = math.nan
+            continue
+        contacts = [j for j in tie if tie[j] > 0]
+        size = 0.0
+        for j in contacts:
+            largest = max(strength(j, k) for k in neighbours(j))
+            size += 1 - sum(tie[q] / total * strength(j, q) / largest
+                            for q in contacts if q != j)
+        out[i] = size
+    return out
+
+
 # ─── R1: structural holes ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("directed", [False, True])
@@ -58,9 +99,42 @@ def test_r1_1_constraint_matches_networkx(directed):
 def test_r1_2_effective_size_matches_networkx(directed):
     pairs = random_pairs(40, 120, seed=2, directed=directed)
     holes = brokerage.holes(build(pairs, directed=directed), weighted=False)
-    expected = nx.effective_size(reference(pairs, directed))
+    expected = burt_effective_size(reference(pairs, directed))
     for node, value in expected.items():
         assert holes[node]["effective_size"] == pytest.approx(value, abs=1e-9)
+
+
+def test_r1_2_effective_size_by_hand_scales_by_the_contacts_strongest_tie():
+    """a's ties: b (2) and c (1); b-c is 3, and c's strongest tie is to d (6).
+    Contact b: redundancy (1/3) * (3/3) = 1/3. Contact c: (2/3) * (3/6) = 1/3. So 2 - 2/3 = 4/3.
+    Scaling by the third party's strongest tie instead gives (1/3)(3/6) + (2/3)(3/3) = 5/6, 7/6."""
+    g = build([("a", "b"), ("a", "c"), ("b", "c"), ("c", "d")], weights=[2.0, 1.0, 3.0, 6.0])
+    assert brokerage.holes(g, weighted=True)["a"]["effective_size"] == pytest.approx(4 / 3)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_r1_2_reference_is_networkx_one_node_at_a_time(directed, weighted):
+    """The reference above agrees with networkx's effective_size asked one node at a time, on
+    every node that has an outgoing tie, with every weight positive. (networkx marks a directed
+    node with only incoming ties undefined, and counts a weight-0 tie as a full contact.)"""
+    pairs = random_pairs(30, 90, seed=7, directed=directed)
+    rnd = random.Random(8)
+    weights = [rnd.choice([1.0, 2.0, 5.0]) for _ in pairs]
+    ref = reference(pairs, directed, weights)
+    weight = "weight" if weighted else None
+    ours = burt_effective_size(ref, weight)
+    for v in ref:
+        if ref.out_degree(v) if directed else ref.degree(v):
+            assert ours[v] == pytest.approx(nx.effective_size(ref, [v], weight=weight)[v],
+                                            abs=1e-9)
+
+
+def test_r1_2_a_directed_node_with_only_incoming_ties_has_an_effective_size():
+    g = build([("a", "z"), ("b", "z"), ("a", "b")], directed=True)
+    assert brokerage.holes(g, weighted=False)["z"]["effective_size"] == pytest.approx(
+        burt_effective_size(g)["z"])
+    assert brokerage.holes(g, weighted=False)["z"]["effective_size"] is not None
 
 
 @pytest.mark.parametrize("directed", [False, True])
@@ -71,7 +145,7 @@ def test_r1_3_weighted_measures_match_networkx_with_weights(directed):
     holes = brokerage.holes(build(pairs, directed=directed, weights=weights), weighted=True)
     ref = reference(pairs, directed, weights)
     constraint = nx.constraint(ref, weight="weight")
-    size = nx.effective_size(ref, weight="weight")
+    size = burt_effective_size(ref, weight="weight")
     for node in ref:
         assert holes[node]["constraint"] == pytest.approx(constraint[node], abs=1e-9)
         assert holes[node]["effective_size"] == pytest.approx(size[node], abs=1e-9)
@@ -107,8 +181,6 @@ def test_r1_4_a_node_with_no_ties_has_undefined_measures_not_zero():
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("weighted", [False, True])
 def test_both_measures_match_networkx_on_random_graphs_with_isolates(directed, weighted):
-    import math
-
     for seed in range(8):
         rnd = random.Random(100 + seed)
         n = rnd.choice([12, 40, 90])
@@ -118,7 +190,7 @@ def test_both_measures_match_networkx_on_random_graphs_with_isolates(directed, w
         g = build(pairs, nodes=nodes, directed=directed, weights=weights)
         weight = "weight" if weighted else None
         constraint = nx.constraint(g, weight=weight)
-        size = nx.effective_size(g, weight=weight)
+        size = burt_effective_size(g, weight)
         holes = brokerage.holes(g, weighted=weighted)
         assert list(holes) == list(g)
         for node in g:

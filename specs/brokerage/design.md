@@ -19,12 +19,18 @@ share, so a partial read is refused in one place [R3.4]. `gephi_edge_sensitivity
 measures as metrics, so a broker claim can be tested across tie definitions [R4.1-R4.3].
 
 Key decisions:
-- **networkx is the reference for structural holes.** `constraint` is called directly.
-  Effective size is networkx's `effective_size` computed on sparse matrices throughout: networkx
-  fills a table of every pair of nodes, which at 50,000 nodes is 20 GB. The tests hold both
-  measures to networkx within 1e-9 on random graphs, directed and undirected, weighted and
-  unweighted, with isolates [R1.1 to R1.3], and guard the graph that is passed in (repeated ties
-  merged, self-loops dropped, weights carried).
+- **networkx is the reference for constraint; Burt's definition for effective size.**
+  `constraint` is called directly. Effective size is computed on sparse matrices: networkx's
+  all-nodes path fills a table of every pair of nodes, which at 50,000 nodes is 20 GB, and in
+  networkx 3.7 it scales a contact's tie to a third party by the third party's strongest tie,
+  not the contact's, which departs from Burt on weighted or directed graphs. The tool scales by
+  the contact's strongest tie, as networkx does asked one node at a time. Two rules differ from
+  that one-node path, and the tool keeps Burt's: incoming ties count, so a directed node with
+  only incoming ties has a measure, and a weight-0 tie is not a contact. The tests hold
+  constraint to networkx and effective size to a loop written from Burt's definition, itself
+  checked against networkx's one-node path and a hand count, within 1e-9 on random graphs,
+  directed and undirected, weighted and unweighted, with isolates [R1.1 to R1.3], and guard the
+  graph that is passed in (repeated ties merged, self-loops dropped, weights carried).
 - **Repeated ties merge, weights add.** Gephi can hold several edges between one pair; constraint
   is defined on one tie per pair, so repeated ties become one tie whose weight is their sum, the
   way Gephi merges them on import. Self-loops are dropped. Both are counted and reported.
@@ -160,7 +166,7 @@ plugin's endpoints.
 | Criterion | Layer | What the test checks |
 |---|---|---|
 | R1.1 | unit | constraint equals networkx's within 1e-9, directed and undirected |
-| R1.2 | unit | effective size equals networkx's within 1e-9 |
+| R1.2 | unit | effective size equals Burt's definition within 1e-9: a written-out reference, networkx's one-node path, and a hand count |
 | R1.3 | unit | weighted equals networkx with `weight="weight"`; repeated ties sum their weights |
 | R1.4 | unit | an isolate gets None for both |
 | R1.5 | unit | lowest constraint first, `top` long, default 10 |

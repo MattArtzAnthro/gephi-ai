@@ -56,7 +56,7 @@ HOLE_MEASURES = ("constraint", "effective_size")
 
 def holes(g: nx.Graph, *, weighted: bool, measures: tuple[str, ...] = HOLE_MEASURES
           ) -> dict[str, dict[str, float | None]]:
-    """Each node's Burt constraint and effective size, as networkx computes them; None for a
+    """Each node's Burt constraint (networkx's) and effective size (Burt's); None for a
     node with no ties, where both are undefined (never 0). `measures` names the ones wanted, for
     a caller that needs one of them and not the cost of both."""
     weight = "weight" if weighted else None
@@ -66,22 +66,24 @@ def holes(g: nx.Graph, *, weighted: bool, measures: tuple[str, ...] = HOLE_MEASU
 
 
 def _effective_size(g: nx.Graph, weight: str | None) -> dict[str, float]:
-    """What nx.effective_size(g, weight=weight) gives for every node, without its table of every
-    pair of nodes.
+    """Burt's effective size for every node, on sparse matrices.
 
     On mutual weights (a tie's weight plus its reverse's): a node's contacts, less each
     contact's redundancy, the sum over third parties of the node's share of weight on the third
-    party times the contact's weight on it over the third party's largest weight, which is how
-    networkx scales it when it measures every node. networkx fills a nodes-by-nodes table with
-    that sum and reads the contacts' cells; here only the contacts' cells are kept, so memory
-    grows with the ties and not with the square of the nodes.
+    party times the contact's weight on it over the contact's own strongest tie. This is what
+    networkx's effective_size gives asked one node at a time; asked for every node at once,
+    networkx 3.7 scales by the third party's strongest tie instead, which differs on weighted or
+    directed graphs. A contact needs positive tie strength, and incoming ties count, so a
+    directed node with only incoming ties has a measure. Only the contacts' cells of the
+    nodes-by-nodes product are kept, so memory grows with the ties and not with the square of
+    the nodes.
     """
     mutual = nx.adjacency_matrix(g, weight=weight)
     mutual = (mutual + mutual.T).tocsr().astype(float)
     total = mutual.sum(axis=1)
     largest = mutual.max(axis=1).toarray().ravel()
     by_total = sparse.diags_array(_inverse(total)) @ mutual
-    by_largest = mutual @ sparse.diags_array(_inverse(largest))
+    by_largest = sparse.diags_array(_inverse(largest)) @ mutual
     contact = by_total > 0
     redundancy = (by_total @ by_largest.T).multiply(contact).sum(axis=1)
     size = contact.sum(axis=1) - redundancy
