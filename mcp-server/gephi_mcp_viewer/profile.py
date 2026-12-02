@@ -215,7 +215,15 @@ def structural_profile(graph: dict) -> dict:
     comp_sizes = sorted(components.values(), reverse=True)
     degrees = sorted((deg.get(k, 0) for k in nodes), reverse=True)
     isolates = sum(1 for d in degrees if d == 0)
-    top_share = (sum(degrees[: max(1, n // 20)]) / (2 * seen_pairs)) if seen_pairs else 0.0
+    # The share of ties that touch the best-connected 5% of nodes (at least one node; equal
+    # degrees are ordered by id). A tie between two of them is one tie. The sum of their degrees
+    # over twice the ties, reported here before, is their share of tie ENDS: a star's hub
+    # touches every tie and holds half the ends, so it read 50%.
+    top = set(sorted(nodes, key=lambda k: (-deg.get(k, 0), k))[: max(1, n // 20)])
+    top_share = (sum(1 for s, t in seen_edges if s in top or t in top) / seen_pairs
+                 if seen_pairs else 0.0)
+    # The hub flag keeps its threshold on the share of tie ends, so it fires as it always has.
+    top_ends = (sum(degrees[: max(1, n // 20)]) / (2 * seen_pairs)) if seen_pairs else 0.0
 
     # Freeman's centralization compares a graph with a star, and is defined on the number of
     # distinct other nodes each node is tied to. Counting a tie stored in both directions, a
@@ -300,7 +308,7 @@ def structural_profile(graph: dict) -> dict:
             f"graph is fragmented: {len(comp_sizes)} components, largest holds "
             f"{profile['components']['giant_share']:.0%} of nodes"
         )
-    if top_share > 0.4 and n >= 20:
+    if top_ends > 0.4 and n >= 20:
         flags.append(
             f"hub-dominated: the top 5% of nodes touch {top_share:.0%} of all ties"
         )

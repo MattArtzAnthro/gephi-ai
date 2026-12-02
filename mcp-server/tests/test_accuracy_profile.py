@@ -58,6 +58,35 @@ def test_centralization_is_freeman_s_formula_on_distinct_neighbours(seed):
     assert 0.0 <= measured <= 1.0
 
 
+def test_a_star_s_hub_touches_every_tie():
+    # 20 nodes, so the best-connected 5% is the hub, and all 19 ties touch it. Its share of
+    # tie ends is one half, which is what this read before.
+    profile = structural_profile(parsed(nx.star_graph(19)))
+    assert profile["degree"]["top_5pct_edge_share"] == 1.0
+    assert "hub-dominated: the top 5% of nodes touch 100% of all ties" in profile["flags"]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_top_share_counts_the_ties_that_touch_the_best_connected_nodes(seed):
+    g = nx.barabasi_albert_graph(40 + 20 * seed, 2, seed=seed)
+    graph = parsed(g)
+    graph["edges"] += graph["edges"][:2] + [{"source": "0", "target": "0"}]
+    multi = nx.MultiGraph()
+    multi.add_edges_from((e["source"], e["target"]) for e in graph["edges"])
+    ranked = sorted(multi, key=lambda n: (-multi.degree(n), n))
+    best = set(ranked[: len(ranked) // 20])
+    touching = sum(1 for u, v in multi.edges() if u in best or v in best)
+    assert structural_profile(graph)["degree"]["top_5pct_edge_share"] == round(
+        touching / multi.number_of_edges(), 3)
+
+
+def test_the_hub_flag_fires_on_the_same_graphs_as_before():
+    """The flag's threshold is on the top nodes' share of tie ends (above 40%), unchanged."""
+    spread = structural_profile(parsed(nx.barabasi_albert_graph(1000, 2, seed=1)))
+    assert spread["degree"]["top_5pct_edge_share"] > 0.4
+    assert not [f for f in spread["flags"] if f.startswith("hub-dominated")]
+
+
 @pytest.mark.parametrize("seed", range(40))
 def test_the_median_degree_is_the_statistics_median(seed):
     g = nx.gnp_random_graph(2 + seed, 0.2, seed=seed)

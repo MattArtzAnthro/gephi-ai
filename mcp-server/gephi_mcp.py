@@ -2738,6 +2738,8 @@ async def gephi_profile_graph(include_slow: bool = False) -> str:
     centralization.degree is Freeman's degree centralization, from 0 (every node has as many
     contacts as any other) to 1 (a star). It counts each node's distinct contacts: direction,
     repeated ties and self-loops are set aside. Null below three nodes.
+    degree.top_5pct_edge_share is the share of all ties that touch the best-connected 5% of
+    nodes (at least one node); a tie between two of them counts once.
 
     `type_signals` lists what the structure suggests about the KIND of network: two_mode
     (the nodes split into two sets with ties only between them), all_ties_returned (a

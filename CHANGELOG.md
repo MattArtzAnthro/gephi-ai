@@ -163,6 +163,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   self-loops pushed other graphs past 1. It now counts each node's distinct contacts, which is
   what Freeman's measure is defined on; a graph with one tie per pair and no direction reads as
   before.
+- `gephi_profile_graph`'s `top_5pct_edge_share` is the share of ties that touch the
+  best-connected 5% of nodes, as its name, the hub flag and the statistics guide say. It was
+  those nodes' share of tie ends, which is about half as large: a star's hub touches every tie
+  and read 50%, and the karate club's best-connected member touches 17 of 78 ties and read 11%
+  where it now reads 22%. The hub flag fires on the same graphs as before and now states the
+  share of ties.
 
 ### Changed
 
