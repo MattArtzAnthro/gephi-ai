@@ -337,3 +337,58 @@ def test_memory_does_not_grow_with_the_square_of_a_community():
     small, large = _peak_bytes(2000), _peak_bytes(4000)
 
     assert large < 1.5 * small, f"peak {small / 1e6:.0f} MB -> {large / 1e6:.0f} MB"
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_pair_counts_match_a_count_made_one_pair_at_a_time(seed):
+    """For a block of rows against every node: the runs holding both nodes, and the runs grouping
+    them. Nodes missing from a run are -1 there, and two missing nodes are not "together"."""
+    import random
+
+    import numpy as np
+
+    from community_stability import _label_matrix, _pair_rates
+    rng = random.Random(seed)
+    nodes = [f"n{i}" for i in range(rng.randint(3, 14))]
+    runs = [{n: rng.randint(0, 2) for n in nodes if rng.random() > 0.25} or {nodes[0]: 0}
+            for _ in range(rng.randint(2, 7))]
+    labels, order = _label_matrix(runs)
+    start = rng.randrange(len(order))
+    rows = slice(start, rng.randint(start + 1, len(order)))
+
+    shared, together = _pair_rates(labels, rows)
+
+    for i, a in enumerate(order[rows]):
+        for j, b in enumerate(order):
+            both = [r for r in runs if a in r and b in r]
+            assert shared[i, j] == len(both)
+            assert together[i, j] == sum(r[a] == r[b] for r in both)
+    assert shared.dtype == together.dtype == np.int32
+
+
+def test_a_large_graph_with_nodes_missing_from_runs_keeps_its_exact_result():
+    """2,100 nodes are scored in two blocks of rows, and here each run lacks about 8% of them.
+    The values are the ones this input has always given, so a change to how pairs are counted
+    cannot move a score, a group or a core."""
+    import random
+    rng = random.Random(42)
+    base = {f"n{i:04d}": i % 23 for i in range(2100)}
+    runs = [{n: (c if rng.random() > 0.15 else rng.randint(0, 22)) for n, c in base.items()
+             if rng.random() > 0.08} for _ in range(6)]
+
+    result = consensus(runs)
+
+    assert (result["runs"], result["distinct_partitions"], result["mean_stability"]) == (6, 6, 0.5388)
+    assert result["unstable_nodes"][:3] == [{"node": "n0950", "stability": 0.0},
+                                            {"node": "n0257", "stability": 0.0078},
+                                            {"node": "n2094", "stability": 0.012}]
+    assert [result["node_stability"][k] for k in ("n0000", "n0001", "n1050", "n2099")] == [
+        0.2285, 0.4737, 0.71, 0.2745]
+    assert len(result["node_stability"]) == 2100
+    assert round(sum(result["node_stability"].values()), 4) == 1131.5867
+    assert result["stable_cores"] == {"threshold": 0.9, "cores": 16, "share_of_nodes": 0.8614,
+                                      "largest": [476, 162, 160, 153, 84, 83, 81, 78, 78, 78]}
+    assert result["stable_core_groups"][0][:5] == ["n0001", "n0006", "n0007", "n0013", "n0023"]
+    assert [len(g) for g in result["consensus_groups"]] == [2098, 1, 1]
+    assert result["consensus_groups"][1:] == [["n0257"], ["n1024"]]
+    assert result["consensus_warning"].startswith("One consensus group holds 2098 of 2100 nodes.")

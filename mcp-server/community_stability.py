@@ -73,14 +73,16 @@ def _label_matrix(runs: list[Partition]) -> tuple[np.ndarray, list[str]]:
 
 def _pair_rates(labels: np.ndarray, rows: slice) -> tuple[np.ndarray, np.ndarray]:
     """For a block of nodes against every node: runs containing both, and runs grouping them."""
-    block = labels[:, rows]
-    present = labels >= 0
-    shared = np.zeros((block.shape[1], labels.shape[1]), dtype=np.int32)
+    # One matrix product counts the shared runs; the counts are whole numbers far below the
+    # 16 million a float32 holds exactly.
+    present = (labels >= 0).astype(np.float32)
+    shared = (present[:, rows].T @ present).astype(np.int32)
+    # A node absent from a run is -1 there. Marked -2 in the block, it equals nothing in that
+    # run, so the comparison alone leaves out every pair with an absent node.
+    block = np.where(labels[:, rows] >= 0, labels[:, rows], -2)
     together = np.zeros_like(shared)
     for r in range(labels.shape[0]):
-        both = (block[r] >= 0)[:, None] & present[r][None, :]
-        shared += both
-        together += both & (block[r][:, None] == labels[r][None, :])
+        together += block[r][:, None] == labels[r][None, :]
     return shared, together
 
 
