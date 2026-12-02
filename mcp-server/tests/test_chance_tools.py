@@ -265,3 +265,19 @@ def test_r4_1_both_tools_are_listed_as_read_only(tool):
     assert listed[tool].annotations.read_only_hint is True
     assert listed[tool].annotations.destructive_hint is False
     assert not gephi_mcp._runs_alone(tool)
+
+
+
+@pytest.mark.parametrize("call", ["mixing", "brokerage"])
+async def test_a_column_name_with_a_comma_is_refused_before_any_request(recorder, call):
+    # Gephi's node listing splits its columns parameter at commas, so "Dept, 2020" would come
+    # back as Dept, and Dept would be measured under the other name.
+    if call == "mixing":
+        out = await mixing(column="Dept, 2020")
+    else:
+        out = json.loads(await gephi_mcp.gephi_brokerage(group_column="Dept, 2020"))
+    assert out == {"success": False,
+                   "error": "Column Dept, 2020 has a comma in its name, which Gephi's node "
+                            "listing reads as two columns. Rename it with gephi_edit_column "
+                            "and try again."}
+    assert recorder.calls == []

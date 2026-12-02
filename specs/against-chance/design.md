@@ -24,11 +24,16 @@ Key decisions:
   assortativity are computed by the vectorised functions, and the tests hold those to networkx's
   own functions within 1e-9 [R1.3, R1.4]. Any error in the vectorised version therefore shows up
   as a mismatch with networkx.
-- **Rewired graphs form one chain.** The first rewired graph comes after a burn-in of 10 × E swaps,
-  and each later one after another E swaps from the one before. This is the standard way to sample
-  degree-preserving graphs, and it meets the 60-second budget [R3.7], where 10 × E fresh swaps per
-  graph would not. networkx's `double_edge_swap` and `directed_edge_swap` keep the graph simple
-  [R3.3] and keep in-degree and out-degree [R3.2].
+- **Rewired graphs form one chain.** The first rewired graph comes after a burn-in of 10 × E swap
+  attempts, and each later one after another E attempts from the one before. This is the standard
+  way to sample degree-preserving graphs, and it meets the 60-second budget [R3.7], where 10 × E
+  fresh attempts per graph would not. An attempt draws two ties and trades their ends (undirected:
+  u-v, x-y become u-x, v-y, each tie read in a random direction; directed: u -> v, x -> y become
+  u -> y, x -> v), and is refused when it would make a self-loop or a repeated tie [R3.3]; in- and
+  out-degrees are kept [R3.2]. A refused attempt leaves the graph as it was and still counts:
+  counting only accepted swaps would weight each graph by how many swaps it allows, and draw a
+  biased sample. The directed move needs no directed path of three steps, so a two-mode graph
+  (people to organisations) can be rewired. A graph where no burn-in attempt succeeds is refused.
 - **The share is never 0.** It is reported as (k + 1) / (n + 1), where k counts the chance results
   at least as extreme as the observed one [R2.3].
 
@@ -68,7 +73,7 @@ fewer than two groups, or fewer than two distinct numbers [R1.6], and a numeric 
 something that is not a number. It returns:
 - `observed`: `ei` and `assortativity` (categorical), or `assortativity` (numeric);
 - `groups`: per-group E-I, internal and external tie counts, and size [R1.2];
-- `chance`: per measure `{observed, mean, low, high, share}` [R2.2, R2.3];
+- `chance`: per measure `{observed, mean, low, high, share, compared}` [R2.2, R2.3];
 - `left_out`: the counts of nodes and ties with no value.
 
 `structure` returns `chance` entries for `clustering` and `modularity` [R3.4, R3.5], plus the
@@ -110,7 +115,7 @@ skill, and both copies of `claim-verification.md` route "groups keep to themselv
 
 | Item | Shape | Rule |
 |---|---|---|
-| chance entry | `{observed, mean, low, high, share}` | `low` and `high` are the 2.5th and 97.5th percentiles of the chance values; `share` is (k + 1) / (n + 1) |
+| chance entry | `{observed, mean, low, high, share, compared}` | `low` and `high` are the 2.5th and 97.5th percentiles of the chance values; `share` is (k + 1) / (n + 1), where n is `compared`, the chance values where the measure is defined |
 | mixing share | two-sided | k counts chance values with \|v − mean\| ≥ \|observed − mean\| |
 | structure share | one-sided | k counts rewired values ≥ observed |
 | result | `{success, column?, numeric?, graph: {nodes, ties, directed}, observed, groups?, chance, permutations or rewirings, seed, left_out?, set_aside, notes, sentence}` | |

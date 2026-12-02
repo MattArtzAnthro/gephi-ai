@@ -115,7 +115,7 @@ def test_r2_2_the_shuffles_centre_on_what_group_sizes_alone_produce():
     # Six nodes in two groups of three: a tie joins one group with chance 2·3·2 / (6·5) = 0.4,
     # so the E-I index expected under shuffling is 0.6 − 0.4 = 0.2.
     entry = mix(graph(), GROUPS, permutations=10_000)["chance"]["ei"]
-    assert set(entry) == {"observed", "mean", "low", "high", "share"}
+    assert set(entry) == {"observed", "mean", "low", "high", "share", "compared"}
     assert entry["mean"] == pytest.approx(0.2, abs=0.02)
     assert entry["low"] <= entry["mean"] <= entry["high"]
     assert entry["observed"] == pytest.approx(-5 / 7)
@@ -222,7 +222,7 @@ def test_r3_5_two_dense_groups_have_more_modularity_than_their_rewirings():
     out = chance.structure(graph(left + right + [("l0", "r0"), ("l5", "r7")]), rewirings=50,
                            seed=8)
     entry = out["chance"]["modularity"]
-    assert set(entry) == {"observed", "mean", "low", "high", "share"}
+    assert set(entry) == {"observed", "mean", "low", "high", "share", "compared"}
     assert entry["observed"] > entry["high"]
     assert entry["share"] == pytest.approx(1 / 51)
     assert out["observed"] == {"clustering": out["chance"]["clustering"]["observed"],
@@ -408,7 +408,8 @@ def test_a_group_whose_members_have_no_ties_leaves_assortativity_undefined():
         out = mix(g, {"a": "X", "b": "X", "c": "X", "d": "Y", "e": "Y"})
     assert out["observed"] == {"ei": -1.0, "assortativity": None}
     assert out["chance"]["assortativity"] == {"observed": None, "mean": None, "low": None,
-                                              "high": None, "share": None}
+                                              "high": None, "share": None,
+                                              "compared": 0}
     assert out["groups"]["Y"] == {"size": 2, "internal": 0, "external": 0, "ei": None}
 
 
@@ -509,7 +510,8 @@ def test_one_chance_value_is_enough_for_an_entry():
 
 
 def test_an_undefined_observation_or_no_finite_chance_value_gives_an_empty_entry():
-    empty = {"observed": None, "mean": None, "low": None, "high": None, "share": None}
+    empty = {"observed": None, "mean": None, "low": None, "high": None, "share": None,
+             "compared": 0}
     assert chance.entry(float("nan"), np.array([0.1, 0.2]), two_sided=True) == empty
     assert chance.entry(0.1, np.array([np.nan, np.nan]), two_sided=True) == empty
 
@@ -665,3 +667,63 @@ def test_the_modularity_share_is_one_sided(monkeypatch):
     monkeypatch.setattr(chance, "_modularity", rising)
     out = chance.structure(ring_lattice(), rewirings=20, seed=1)
     assert out["chance"]["modularity"]["share"] == 1.0
+
+
+# ─── Gaps the test audit found ────────────────────────────────────────────────
+
+def test_r3_2_a_directed_graph_with_no_three_step_path_can_be_rewired():
+    # People -> organisations: every tie runs one way between two kinds of node, so no directed
+    # path has three steps. It is sparse and rewirable all the same.
+    rnd = random.Random(30)
+    pairs = sorted({(f"p{rnd.randrange(60)}", f"o{rnd.randrange(25)}") for _ in range(200)})
+    g = graph(pairs, directed=True)
+    out = chance.structure(g, rewirings=20, seed=31)
+    assert out["graph"]["directed"] is True
+    for h in chance.rewired(g, 5, seed=32):
+        assert dict(h.in_degree()) == dict(g.in_degree())
+        assert dict(h.out_degree()) == dict(g.out_degree())
+        assert nx.number_of_selfloops(h) == 0
+
+
+def _two_triangle_share(g, samples, seed):
+    hits = 0
+    for h in chance.rewired(g, samples, seed=seed):
+        hits += nx.number_connected_components(h) == 2
+    return hits / samples
+
+
+def test_r3_1_rewired_graphs_are_drawn_uniformly_over_graphs_with_the_degrees():
+    # Six nodes of degree 2 make 70 graphs: 60 six-cycles and 10 pairs of triangles. A chain that
+    # counted only accepted swaps would weight each graph by how many swaps it allows, and give
+    # the pairs of triangles about 0.20 instead of 10 / 70.
+    cycle = graph([(f"c{i}", f"c{(i + 1) % 6}") for i in range(6)])
+    assert _two_triangle_share(cycle, 20_000, seed=33) == pytest.approx(10 / 70, abs=0.02)
+
+
+def test_r3_1_a_graph_whose_ties_cannot_move_at_all_is_refused_but_one_that_rarely_can_is_not():
+    with pytest.raises(chance.ChanceError, match="cannot be rewired"):
+        list(chance.rewired(graph(TRIANGLES[:3]), 1, seed=34))
+    # A star cannot swap: every tie shares the hub. A star plus one separate tie can, rarely.
+    star = [("h", f"s{i}") for i in range(8)]
+    assert list(chance.rewired(graph([*star, ("x", "y")]), 2, seed=35))
+
+
+def test_the_sentence_counts_only_the_defined_shuffles_and_says_how_many_were_left_out():
+    g = graph([("a", "b"), ("b", "c")], nodes=list("abcde"))
+    out = chance.mixing(g, dict(zip("abcde", "XYXYX", strict=True)), numeric=False,
+                        permutations=1000, seed=1)
+    entry = out["chance"]["assortativity"]
+    assert 0 < entry["compared"] < 1000
+    k = round(entry["share"] * (entry["compared"] + 1)) - 1
+    text = chance.sentence(out)
+    assert f"{k:,} of {entry['compared']:,}" in text
+    assert f"{1000 - entry['compared']:,} shuffles where it was undefined were left out" in text
+
+
+def test_a_number_that_is_not_finite_is_left_out_like_a_missing_value():
+    g = random_graph(20, 40, seed=36)
+    values = {n: float(i) for i, n in enumerate(sorted(g))}
+    values["n0"], values["n1"] = "nan", float("inf")
+    out = chance.mixing(g, values, numeric=True, permutations=200, seed=37)
+    assert out["left_out"]["nodes"] == 2
+    assert out["observed"]["assortativity"] is not None

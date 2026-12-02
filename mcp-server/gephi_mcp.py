@@ -4807,6 +4807,12 @@ async def _read_whole_graph(columns: str, max_edges: int, too_many: str
     graph. `too_many` is the refusal when the graph has more edges than `max_edges`, formatted
     with {total}, {read} and {limit}.
     """
+    if "," in columns:
+        # The plugin splits `columns` at commas, so "Dept, 2020" would come back as Dept alone,
+        # and Dept would be measured under the other name.
+        return {"success": False,
+                "error": f"Column {columns} has a comma in its name, which Gephi's node listing "
+                         "reads as two columns. Rename it with gephi_edit_column and try again."}
     nodes = await gephi.request("GET", "/graph/nodes", params={"columns": columns, "limit": 10**9})
     if not nodes.get("success", True):
         return nodes
@@ -4958,7 +4964,8 @@ async def gephi_group_mixing(column: str, numeric: bool = False,
 
     Returns {success, column, numeric, graph, observed, groups (categories only), chance,
     permutations, seed, left_out, set_aside, notes, sentence}. Each chance entry is {observed,
-    mean, low, high, share}, low and high bounding the middle 95% of the shuffles. Report the
+    mean, low, high, share, compared}, low and high bounding the middle 95% of the shuffles and
+    compared counting the shuffles where the measure is defined. Report the
     sentence; the run is recorded in gephi_session_receipt.
     """
     try:
@@ -4993,8 +5000,9 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
     Read-only. A graph with a few hubs shows clustering and communities whatever made its ties.
     This compares average clustering and Louvain modularity with `rewirings` graphs (20 to
     1,000) whose ties are swapped so every node keeps its degree (in and out separately when
-    directed), with no self-loop or repeated tie. The rewired graphs form one chain: 10 swaps
-    per edge before the first, then one swap per edge between graphs.
+    directed), with no self-loop or repeated tie. The rewired graphs form one chain: 10 swap
+    attempts per edge before the first, then one per edge between graphs; a refused attempt
+    still counts, which keeps the draw uniform over graphs with these degrees.
 
     seed: repeats a run exactly; when omitted one is drawn and returned.
 
@@ -5004,7 +5012,8 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
     and graphs too small or too dense to rewire.
 
     Returns {success, graph, observed, chance, rewirings, swaps, seed, set_aside, notes,
-    sentence}. Each chance entry is {observed, mean, low, high, share}. Report the sentence; the
+    sentence}. Each chance entry is {observed, mean, low, high, share, compared}, compared
+    counting the rewired graphs where the measure is defined. Report the sentence; the
     run is recorded in gephi_session_receipt.
     """
     try:

@@ -16,6 +16,7 @@ the share of chance values at least as extreme, (k + 1) / (n + 1), which is neve
 
 from __future__ import annotations
 
+import math
 import random
 import secrets
 from collections.abc import Iterator
@@ -84,7 +85,8 @@ def entry(observed: float | None, samples: np.ndarray, *, two_sided: bool) -> di
     """
     finite = samples[np.isfinite(samples)]
     if observed is None or not np.isfinite(observed) or finite.size == 0:
-        return {"observed": None, "mean": None, "low": None, "high": None, "share": None}
+        return {"observed": None, "mean": None, "low": None, "high": None, "share": None,
+                "compared": 0}
     mean = float(finite.mean())
     tol = 1e-12 * max(1.0, abs(observed))
     if two_sided:
@@ -93,7 +95,7 @@ def entry(observed: float | None, samples: np.ndarray, *, two_sided: bool) -> di
         k = int(np.count_nonzero(finite >= observed - tol))
     return {"observed": float(observed), "mean": mean,
             "low": float(np.percentile(finite, 2.5)), "high": float(np.percentile(finite, 97.5)),
-            "share": (k + 1) / (finite.size + 1)}
+            "share": (k + 1) / (finite.size + 1), "compared": int(finite.size)}
 
 
 # ─── Group mixing ─────────────────────────────────────────────────────────────
@@ -159,10 +161,16 @@ def _valued(g: nx.Graph, values: dict[str, Any], numeric: bool) -> dict[str, Any
     numbers = {}
     for n, v in present.items():
         try:
-            numbers[n] = float(v)
+            number = float(v)
         except (TypeError, ValueError):
             raise ChanceError(f"The column holds values that are not numbers (e.g. {v!r}); "
                               "measure it as categories (numeric=false).") from None
+        # NaN or infinity is no value: one such cell would make every correlation undefined.
+        if math.isfinite(number):
+            numbers[n] = number
+    if not numbers:
+        raise ChanceError("No node has a value in the column. Check the column name with "
+                          "gephi_get_columns.")
     return numbers
 
 
@@ -252,86 +260,87 @@ _UNREWIRABLE = ("This graph cannot be rewired while keeping every degree (too fe
 def rewired(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[nx.Graph]:
     """`count` graphs with every node's degree kept (in and out separately when directed).
 
-    One chain of swaps: a burn-in of 10 swaps per edge before the first graph, then one swap per
-    edge between graphs. Each swap trades the ends of two ties and is refused when it would make a
-    self-loop or a repeated tie, so every graph stays simple.
+    One chain of swap attempts: a burn-in of 10 attempts per edge before the first graph, then
+    one attempt per edge between graphs. An attempt trades the ends of two ties and is refused
+    when it would make a self-loop or a repeated tie, so every graph stays simple; a refused
+    attempt leaves the graph as it was and still counts, which keeps the draw uniform over the
+    graphs with these degrees. A graph where no attempt in the burn-in succeeds is refused.
     """
     rng = seed if isinstance(seed, random.Random) else random.Random(seed)
-    if g.is_directed():
-        yield from _rewired_directed(g, count, rng)
-        return
     edges = g.number_of_edges()
     chain = _Chain(g)
-    chain.swap(BURN_IN_PER_EDGE * edges, rng)
+    if not chain.attempt(BURN_IN_PER_EDGE * edges, rng):
+        raise ChanceError(_UNREWIRABLE)
     for _ in range(count):
         yield chain.graph()
-        chain.swap(BETWEEN_PER_EDGE * edges, rng)
-
-
-def _rewired_directed(g: nx.Graph, count: int, rng: random.Random) -> Iterator[nx.Graph]:
-    edges = g.number_of_edges()
-    h = g.copy()
-    try:
-        nx.directed_edge_swap(h, nswap=BURN_IN_PER_EDGE * edges,
-                              max_tries=100 * BURN_IN_PER_EDGE * edges, seed=rng)
-        for _ in range(count):
-            yield h.copy()
-            nx.directed_edge_swap(h, nswap=BETWEEN_PER_EDGE * edges,
-                                  max_tries=100 * BETWEEN_PER_EDGE * edges, seed=rng)
-    except (nx.NetworkXError, nx.NetworkXAlgorithmError) as exc:
-        raise ChanceError(_UNREWIRABLE) from exc
+        chain.attempt(BETWEEN_PER_EDGE * edges, rng)
 
 
 class _Chain:
-    """An undirected graph as a list of ties between numbered nodes, for fast double-edge swaps.
+    """A graph as a list of ties between numbered nodes, for fast double-edge swaps.
 
-    The move is networkx's double_edge_swap: a uniformly drawn tie u-v and a uniformly drawn tie
-    x-y, each read in a random direction, become u-x and v-y unless that makes a self-loop or a
-    repeated tie. networkx spends most of its time keeping a degree table and the graph's
-    dictionaries; here a swap touches one list and four sets.
+    Undirected, the move is networkx's double_edge_swap: two uniformly drawn ties u-v and x-y,
+    each read in a random direction, become u-x and v-y. Directed, ties u -> v and x -> y become
+    u -> y and x -> v, which keeps every in- and out-degree; unlike networkx's three-edge
+    directed swap it needs no directed path of three steps, so two-mode graphs (people to
+    organisations) can be rewired. Either way a move that would make a self-loop or a repeated
+    tie is refused. Each move is its own reverse and equally likely both ways, so counting every
+    attempt, refused or not, makes the chain's resting distribution uniform.
     """
 
     def __init__(self, g: nx.Graph) -> None:
+        self.directed = g.is_directed()
         self.nodes = list(g)
         number = {n: i for i, n in enumerate(self.nodes)}
         self.ties = [(number[a], number[b]) for a, b in g.edges()]
+        # Undirected: neighbours. Directed: successors, the only ties a move must not repeat.
         self.adjacent: list[set[int]] = [set() for _ in self.nodes]
         for a, b in self.ties:
             self.adjacent[a].add(b)
-            self.adjacent[b].add(a)
+            if not self.directed:
+                self.adjacent[b].add(a)
 
-    def swap(self, swaps: int, rng: random.Random) -> None:
-        ties, adjacent, m = self.ties, self.adjacent, len(self.ties)
-        tries = 0
-        done = 0
-        while done < swaps:
-            if tries >= 100 * swaps:
-                raise ChanceError(_UNREWIRABLE)
-            tries += 1
+    def attempt(self, attempts: int, rng: random.Random) -> int:
+        """Make `attempts` swap attempts; return how many were made."""
+        ties, adjacent, m, directed = self.ties, self.adjacent, len(self.ties), self.directed
+        made = 0
+        for _ in range(attempts):
             i, j = rng.randrange(m), rng.randrange(m)
             u, v = ties[i]
             x, y = ties[j]
-            if rng.random() < 0.5:
-                u, v = v, u
-            if rng.random() < 0.5:
-                x, y = y, x
-            # u == x or v == y would make a self-loop; a tie already there would repeat. Two
-            # draws of one tie always fail one of these, so they need no test of their own.
-            if u == x or v == y or x in adjacent[u] or y in adjacent[v]:
-                continue
-            adjacent[u].remove(v)
-            adjacent[v].remove(u)
-            adjacent[x].remove(y)
-            adjacent[y].remove(x)
-            adjacent[u].add(x)
-            adjacent[x].add(u)
-            adjacent[v].add(y)
-            adjacent[y].add(v)
-            ties[i], ties[j] = (u, x), (v, y)
-            done += 1
+            if directed:
+                # u -> v, x -> y become u -> y, x -> v. Drawing one tie twice gives u == x and
+                # v == y, so its new ties are the old ones, refused below as repeats.
+                if u == y or x == v or y in adjacent[u] or v in adjacent[x]:
+                    continue
+                adjacent[u].remove(v)
+                adjacent[x].remove(y)
+                adjacent[u].add(y)
+                adjacent[x].add(v)
+                ties[i], ties[j] = (u, y), (x, v)
+            else:
+                if rng.random() < 0.5:
+                    u, v = v, u
+                if rng.random() < 0.5:
+                    x, y = y, x
+                # u == x or v == y would make a self-loop; a tie already there would repeat. Two
+                # draws of one tie always fail one of these, so they need no test of their own.
+                if u == x or v == y or x in adjacent[u] or y in adjacent[v]:
+                    continue
+                adjacent[u].remove(v)
+                adjacent[v].remove(u)
+                adjacent[x].remove(y)
+                adjacent[y].remove(x)
+                adjacent[u].add(x)
+                adjacent[x].add(u)
+                adjacent[v].add(y)
+                adjacent[y].add(v)
+                ties[i], ties[j] = (u, x), (v, y)
+            made += 1
+        return made
 
     def graph(self) -> nx.Graph:
-        h = nx.Graph()
+        h: nx.Graph = nx.DiGraph() if self.directed else nx.Graph()
         h.add_nodes_from(self.nodes)
         h.add_edges_from((self.nodes[a], self.nodes[b]) for a, b in self.ties)
         return h
@@ -436,9 +445,15 @@ def sentence(result: dict[str, Any]) -> str:
         gloss = _gloss(measure, entry["observed"])
         if gloss:
             value += f" ({gloss})"
-        k = round(entry["share"] * (n + 1)) - 1
+        # Chance values where the measure is undefined are not compared, so the count is out
+        # of those that were.
+        compared = entry.get("compared", n)
+        k = round(entry["share"] * (compared + 1)) - 1
         spread = (f"95% of values fell between {entry['low']:.2f} and {entry['high']:.2f}, and "
-                  f"{k:,} of {n:,} were {extreme} (share {entry['share']:.3f})")
+                  f"{k:,} of {compared:,} were {extreme} (share {entry['share']:.3f})")
+        if compared < n:
+            unit = "rewired graphs" if "rewirings" in result else "shuffles"
+            spread += f"; {n - compared:,} {unit} where it was undefined were left out"
         if entry["share"] > REPORT_SHARE:
             parts.append(f"{value} is {nothing}: {how}, {spread}.")
         else:
