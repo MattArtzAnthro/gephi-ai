@@ -4735,12 +4735,16 @@ async def _apply_edit(edit: dict) -> dict:
     return {"success": False, "error": f"unknown edit op: {op!r}"}
 
 
-async def _cleanup_scratch(scratch_id: Any, orig_id: Any) -> dict:
+async def _cleanup_scratch(scratch_id: Any, orig_id: Any, edited_from: str | None = None) -> dict:
     """Restore the original workspace and delete the scratch copy, by id.
 
     Switches to the original FIRST (so we are never deleting the current
     workspace), then deletes the scratch. Correlates by stable id and re-lists
-    between steps because deleting a workspace shifts indices."""
+    between steps because deleting a workspace shifts indices.
+
+    When the original was closed meanwhile, the copy may be the last copy of the person's
+    graph, so it is kept. A copy that carries edits (`edited_from` names the original) is
+    renamed so it is not read as the real graph, and the result says so."""
     info: dict[str, Any] = {"scratch_deleted": False, "returned_to_workspace_id": None}
     ws = await gephi.request("GET", "/workspace/list")
     workspaces = ws.get("workspaces", []) if ws.get("success", True) else []
@@ -4752,10 +4756,31 @@ async def _cleanup_scratch(scratch_id: Any, orig_id: Any) -> dict:
     ws2 = await gephi.request("GET", "/workspace/list")
     workspaces2 = ws2.get("workspaces", []) if ws2.get("success", True) else []
     scratch_idx = next((i for i, w in enumerate(workspaces2) if w.get("id") == scratch_id), None)
-    if scratch_idx is not None:
-        d = await gephi.request("DELETE", "/workspace/delete", params={"index": str(scratch_idx)})
-        info["scratch_deleted"] = bool(d.get("success", False))
+    if scratch_idx is None:
+        return info
+    if orig_idx is None:
+        if edited_from is not None:
+            info.update(await _keep_edited_copy(scratch_idx, scratch_id, edited_from))
+        return info
+    d = await gephi.request("DELETE", "/workspace/delete", params={"index": str(scratch_idx)})
+    info["scratch_deleted"] = bool(d.get("success", False))
     return info
+
+
+async def _keep_edited_copy(index: int, scratch_id: Any, original: str) -> dict[str, Any]:
+    """Rename a what-if copy kept because its original is gone, and say why it was kept."""
+    why = "the original workspace was closed before the what-if finished"
+    name = f"what-if copy, edited: {original}"
+    r = await gephi.request("POST", "/workspace/rename", json_data={"index": index, "name": name})
+    if r.get("success", True):
+        return {"scratch_kept": {"workspace_id": scratch_id, "name": name},
+                "note": f"{why}, so its copy was kept rather than deleted, in case it is the "
+                        f"last copy of the graph. The copy carries the what-if edits and is "
+                        f'named "{name}"; do not read it as the original.'}
+    return {"scratch_kept": {"workspace_id": scratch_id, "name": None},
+            "note": f"{why}, so its copy was kept rather than deleted, in case it is the last "
+                    "copy of the graph. It could not be renamed; it carries the what-if edits, "
+                    "so do not read it as the original."}
 
 
 @_tool(name="gephi_whatif")
@@ -4764,8 +4789,11 @@ async def gephi_whatif(edits: list[dict[str, Any]], include_slow: bool = False) 
 
     Duplicates the current workspace, applies `edits` to the copy, measures the
     structural before/after, and returns the diff. The original workspace is
-    never modified and the scratch copy is always deleted afterward (even if an
-    edit fails), so this is safe to run repeatedly for scenario-testing:
+    never modified and the scratch copy is deleted afterward (even if an edit
+    fails), so this is safe to run repeatedly for scenario-testing. If the
+    original workspace was closed meanwhile, the copy may be the last copy of
+    the graph: it is kept, renamed "what-if copy, edited: <name>", and
+    cleanup.scratch_kept and cleanup.note say so. Use it for scenarios like:
     "what would removing this node do to path length and community structure?"
 
     edits: an ordered list of operations, each one of:
@@ -4871,7 +4899,8 @@ async def gephi_whatif(edits: list[dict[str, Any]], include_slow: bool = False) 
                                        "diff": _diff_profiles(before, after)}
             finally:
                 # Shielded, so a cancelled call still removes the copy and switches back.
-                cleanup = await _shielded(_cleanup_scratch, scratch_id, orig_id)
+                cleanup = await _shielded(_cleanup_scratch, scratch_id, orig_id,
+                                          str(orig.get("name") or f"workspace {orig_id}"))
                 if cleanup is None:
                     cleanup = {"scratch_deleted": False, "returned_to_workspace_id": None,
                                "error": "the cleanup did not finish in time"}

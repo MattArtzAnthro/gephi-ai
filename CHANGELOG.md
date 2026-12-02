@@ -63,6 +63,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   values (keyed `title (id)`) instead of merging.
 - Legends read swatches from colours with an alpha channel (`rgba(...)`); such a group was left
   without a swatch.
+- `gephi_whatif` no longer deletes its scratch copy when the person's own workspace was closed
+  while it ran. The copy was then the current workspace and possibly the last copy of the
+  graph. It is now kept and renamed `what-if copy, edited: <name>`, and `cleanup.scratch_kept`
+  and `cleanup.note` say it carries the what-if edits.
 - `gephi_text_to_network` reports lemmatization as available only when it works. It used to
   judge by which NLTK data files were present: the zipped corpora `python -m nltk.downloader`
   leaves were reported as `unavailable`, omw-1.4 (which English does not use) was required, and
