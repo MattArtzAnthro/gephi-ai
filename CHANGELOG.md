@@ -105,10 +105,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - **A large ring or grid gets its true eigenvectors.** The Lanczos solver finds one eigenvector
   per distinct eigenvalue, so the second copy of each repeated eigenvalue is now looked for
   after the first solve.
-- **A similarity layout that cannot converge says so.** One shape is still slow: tens of
-  thousands of nodes in a well-knit core with long chains hanging off it. It is stopped after a
-  fixed number of solver restarts and returns an error that points to `basis="role"` or a force
-  layout.
+- **A similarity layout never runs for minutes.** Every eigen-solver now has a fixed allowance
+  of work. A connected piece that exhausts it is placed by an approximate embedding from a fixed
+  number of block iterations, and the result carries an `embedding_note` that names the piece
+  and how far from an eigenvector it stopped. None of the shapes tried at 50,000 nodes needs
+  it.
 
 ### Changed
 
@@ -145,12 +146,17 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - **The similarity layout is quick on large graphs.** 10,000 nodes and 50,000 edges took about
   a minute and now take under a second; 50,000 nodes and 250,000 edges take a few seconds. The
   former solver factorized the Laplacian of every large piece, which is quick for a tree or a
-  mesh and very slow for a well-knit graph. A large piece is now factorized only when that is
-  sure to be cheap (mostly hanging trees around a small core, or a narrow band such as a ring
-  or a mesh) and otherwise solved by Lanczos on the normalized adjacency matrix, which
-  factorizes nothing. Trees and meshes, which were already quick, take longer than before: at
-  50,000 nodes a tree takes about 0.8 seconds where it took 0.4, a mesh about 2 seconds where it
+  mesh and very slow for a well-knit graph. A well-knit piece is now solved by Lanczos on the
+  normalized adjacency matrix, which factorizes nothing. Hanging trees and chains are what make
+  Lanczos crawl, so a piece that has them (a core with chains, a barbell, a lollipop, a
+  caterpillar, a tree) has them eliminated first, exactly, and only the core that is left is
+  solved; a narrow band such as a mesh is factorized as a band. Each of these shapes takes
+  about 10 seconds or less at 50,000 nodes and 250,000 edges, and the eigenvectors are those of
+  the whole piece. Trees and meshes, which were already quick, take longer than before: at
+  50,000 nodes a tree takes 0.5 to 0.9 seconds where it took 0.4, a mesh about 2 seconds where it
   took 0.6.
+- The MCP server needs scipy 1.17 or later (and below 2), the first release whose sparse
+  eigen-solver takes a seed for its restarts. It was 1.10 or later.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

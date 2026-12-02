@@ -21,8 +21,11 @@ the turn of the drawing, follows the node ids. Renaming the nodes of such a
 graph can turn or reshape the drawing; reordering them cannot.
 
 A piece is solved by its shape: densely up to DENSE_LIMIT nodes; above that by
-shift-invert when it is mostly hanging trees (sparse factor) or a narrow band
-(banded factor), and by Lanczos otherwise.
+shift-invert when it has hanging trees and chains (they are eliminated exactly
+and only the core that is left is solved) or is a narrow band (banded factor),
+and by Lanczos otherwise. Each of these returns true eigenvectors. Each also
+has a fixed allowance of work; a piece that exhausts it gets approximate
+vectors from a fixed number of block iterations, and a note says so.
 
 Dependency policy: the base path needs only numpy + scipy. If scikit-learn or
 umap-learn happen to be installed they are used opportunistically for nicer
@@ -32,7 +35,7 @@ projections; they are never required.
 from __future__ import annotations
 
 import hashlib
-import inspect
+import warnings
 from typing import Any
 
 import numpy as np
@@ -70,22 +73,31 @@ def _adjacency(graph: dict) -> tuple[list[str], Any]:
 
 # A piece up to this many nodes is solved densely (exact, and quick at this size).
 DENSE_LIMIT = 1500
-# Shift-invert factorizes the Laplacian. Leaves cost nothing to eliminate, so the factor is at
-# most a dense block the size of what is left once leaves are stripped. This caps that block.
-DIRECT_CORE_LIMIT = 4000
-# The other shape that factorizes cheaply is a band: a ring, a mesh, long chains. A piece counts
-# as one when, in reverse Cuthill-McKee order, its bandwidth is at most 1/BAND_SHARE of its
-# nodes (which rules out well-knit graphs, where Lanczos is the quick one) and the banded
-# factor, bandwidth times nodes, fits in BAND_STORAGE_LIMIT numbers (128 MB).
+# Hanging trees and chains are what crowd the small eigenvalues together and make Lanczos
+# crawl, and they cost nothing to eliminate exactly. A piece with at least 1/PEEL_SHARE of its
+# nodes in them is solved by shift-invert on what is left (the core).
+PEEL_SHARE = 10
+# A core up to this size is factorized; a larger one is solved by conjugate gradients, with
+# this many iterations allowed per solve (a well-knit core needs a few dozen).
+DIRECT_CORE_LIMIT = 2000
+CG_ITERATIONS = 200
+# The other shape that factorizes cheaply is a band: a ring lattice, a mesh. A piece counts as
+# one when, in reverse Cuthill-McKee order, its bandwidth is at most 1/BAND_SHARE of its nodes
+# (which rules out well-knit graphs, where Lanczos is the quick one) and the banded factor,
+# bandwidth times nodes, fits in BAND_STORAGE_LIMIT numbers (128 MB).
 BAND_SHARE = 8
 BAND_STORAGE_LIMIT = 16_000_000
-# Lanczos restarts before giving up. Well-knit graphs need a few dozen. A piece whose smallest
-# eigenvalues crowd together near zero, and which has neither shape above (a large well-knit
-# core with long chains hanging off it), can need thousands; the cap keeps a hopeless one to
-# minutes.
-LANCZOS_RESTARTS = 3000
+# Lanczos restarts before a piece counts as not converging. Well-knit graphs need a few dozen.
+LANCZOS_RESTARTS = 120
+# Block iterations of the last resort, which returns the best vectors it has when they run out.
+APPROXIMATE_ITERATIONS = 150
 _TOLERANCE = 1e-10
+_CG_TOLERANCE = 1e-12
 _SHIFT = -1e-6
+
+
+class _NotConvergedError(Exception):
+    """An exact solver ran out of its allowance on this piece."""
 
 
 def _start_vector(ids: list[str], salt: int = 0) -> np.ndarray:
@@ -103,16 +115,17 @@ def _start_vector(ids: list[str], salt: int = 0) -> np.ndarray:
 
 
 def _eigsh(*args: Any, **kwargs: Any) -> tuple[np.ndarray, np.ndarray]:
-    """scipy's eigsh with its own restarts seeded, where scipy allows it (1.17 and later).
+    """scipy's eigsh with its own restarts seeded.
 
     When the start vector runs out (a graph with only a few distinct eigenvalues, such as a
     star), ARPACK draws a new one itself.
     """
     import scipy.sparse.linalg as spl
 
-    if "rng" in inspect.signature(spl.eigsh).parameters:
-        kwargs["rng"] = np.random.default_rng(0)
-    return spl.eigsh(*args, **kwargs)
+    try:
+        return spl.eigsh(*args, rng=np.random.default_rng(0), **kwargs)
+    except spl.ArpackNoConvergence as e:
+        raise _NotConvergedError from e
 
 
 def _largest(op, k: int, ids: list[str], width: float,
@@ -168,21 +181,94 @@ def _inverse_eigenpairs(solve: Any, n: int, k: int,
     return _SHIFT + 1.0 / w, v
 
 
-def _shift_invert(N, k: int, ids: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """The k smallest eigenpairs of L = I - N by shift-invert with a sparse factorization.
+def _peel(N) -> np.ndarray:
+    """Which nodes of a connected piece can be eliminated exactly at no cost, as a mask.
 
-    The shift sits just below zero, so the matrix factorized is positive definite (L itself is
-    singular at zero). For pieces whose factor stays sparse under a minimum-degree order:
-    trees, and chains hanging off a small core.
+    Hanging trees (leaves stripped until none remain), then every node left with two
+    neighbours: the chains between the nodes that stay. What stays, the core, has three or
+    more neighbours per node. Each eliminated part touches the core through at most two ties.
+    A tree or a single ring would leave no core at all, so one node is kept.
+    """
+    indptr, indices = N.indptr.tolist(), N.indices.tolist()
+    degree = [b - a for a, b in zip(indptr, indptr[1:])]
+    gone = [False] * len(degree)
+    stack = [i for i, d in enumerate(degree) if d == 1]
+    while stack:
+        i = stack.pop()
+        if degree[i] != 1:
+            continue
+        gone[i] = True
+        for j in indices[indptr[i]:indptr[i + 1]]:
+            if not gone[j]:
+                degree[j] -= 1
+                if degree[j] == 1:
+                    stack.append(j)
+    peeled = np.array(gone) | (np.array(degree) == 2)
+    if peeled.all():
+        peeled[np.flatnonzero(~np.array(gone))[0]] = False
+    return peeled
+
+
+def _peeled_shift_invert(N, k: int, ids: list[str],
+                         peeled: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The k smallest eigenpairs of L = I - N by shift-invert, eliminating the peeled nodes.
+
+    Solving (L - shift I) x = b is done in blocks. The peeled block is a forest, which
+    factorizes with no fill. Eliminating it leaves the Schur complement on the core: the core's
+    own block, plus one term for each pair of ties by which a peeled part touches the core (a
+    chain between two core nodes becomes a single weak tie). That is solved by factorization
+    when the core is small and by conjugate gradients otherwise. Nothing is approximated: the
+    eigenvectors are those of the whole piece.
     """
     import scipy.sparse as sp
     import scipy.sparse.linalg as spl
+    from scipy.sparse.csgraph import connected_components
 
     n = N.shape[0]
-    shifted = ((1.0 - _SHIFT) * sp.identity(n, format="csc") - N).tocsc()
-    factor = spl.splu(shifted, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+    out, core = np.flatnonzero(peeled), np.flatnonzero(~peeled)
+    K = ((1.0 - _SHIFT) * sp.identity(n, format="csr") - N).tocsr()
+    forest_matrix = K[out][:, out].tocsc()
+    forest = spl.splu(forest_matrix, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
                       options={"SymmetricMode": True})
-    return _inverse_eigenpairs(factor.solve, n, k, ids)
+    ties = K[out][:, core].tocsr()
+    # One column of right-hand sides per tie a part has with the core (at most two).
+    tie = ties.tocoo()
+    part = connected_components(forest_matrix, directed=False)[1][tie.row]
+    order = np.lexsort((tie.col, tie.row, part))
+    row, col, value, part = tie.row[order], tie.col[order], tie.data[order], part[order]
+    first = np.flatnonzero(np.r_[True, part[1:] != part[:-1]])
+    count = np.diff(np.r_[first, len(part)])
+    first, count = np.repeat(first, count), np.repeat(count, count)
+    slot = np.arange(len(part)) - first
+    response = np.zeros((len(out), int(count.max())))
+    response[row, slot] = value
+    response = forest.solve(response)
+    terms = [(col[count > j], col[first[count > j] + j], -value[count > j] * response[row[count > j], j])
+             for j in range(response.shape[1])]
+    correction = sp.coo_matrix(
+        (np.concatenate([t[2] for t in terms]),
+         (np.concatenate([t[0] for t in terms]), np.concatenate([t[1] for t in terms]))),
+        shape=(len(core), len(core)))
+    schur = (K[core][:, core] + correction).tocsr()
+    schur = ((schur + schur.T) * 0.5).tocsc()
+    if len(core) <= DIRECT_CORE_LIMIT:
+        core_solve = spl.splu(schur, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                              options={"SymmetricMode": True}).solve
+    else:
+        def core_solve(b: np.ndarray) -> np.ndarray:
+            x, stopped = spl.cg(schur, b, rtol=_CG_TOLERANCE, atol=0.0, maxiter=CG_ITERATIONS)
+            if stopped:
+                raise _NotConvergedError
+            return x
+
+    def solve(b: np.ndarray) -> np.ndarray:
+        x = np.empty(n)
+        hanging = forest.solve(b[out])
+        x[core] = core_solve(b[core] - ties.T @ hanging)
+        x[out] = hanging - forest.solve(ties @ x[core])
+        return x
+
+    return _inverse_eigenpairs(solve, n, k, ids)
 
 
 def _banded_shift_invert(N, k: int, ids: list[str]) -> tuple[np.ndarray, np.ndarray] | None:
@@ -212,61 +298,68 @@ def _banded_shift_invert(N, k: int, ids: list[str]) -> tuple[np.ndarray, np.ndar
     return w, unordered
 
 
-def _core_size(N) -> int:
-    """Nodes of a connected piece left after stripping leaves until none remain. A tree leaves 1."""
-    indptr, indices = N.indptr.tolist(), N.indices.tolist()
-    degree = [b - a for a, b in zip(indptr, indptr[1:])]
-    left = len(degree)
-    stack = [i for i, d in enumerate(degree) if d == 1]
-    while stack:
-        i = stack.pop()
-        if degree[i] != 1:
-            continue
-        degree[i] = 0
-        left -= 1
-        for j in indices[indptr[i]:indptr[i + 1]]:
-            degree[j] -= 1
-            if degree[j] == 1:
-                stack.append(j)
-    return left
+def _approximate(ids: list[str], N, k: int,
+                 trivial: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+    """The last resort: a fixed number of block iterations (LOBPCG), whatever they reach.
+
+    trivial is the known eigenvector for eigenvalue zero, as a column. Returns it and k
+    approximate eigenpairs, and the largest residual among them.
+    """
+    import scipy.sparse.linalg as spl
+
+    block = np.column_stack([_start_vector(ids, salt) for salt in range(k)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # it reports not converging; the residual is returned
+        w, v = spl.lobpcg(N, block, Y=trivial, tol=1e-8, maxiter=APPROXIMATE_ITERATIONS,
+                          largest=True)
+    residual = float(np.linalg.norm(N @ v - v * w, axis=0).max())
+    return np.r_[0.0, 1.0 - w], np.column_stack([trivial, v]), residual
 
 
-def _sparse_eigenpairs(ids: list[str], N, k: int) -> tuple[np.ndarray, np.ndarray]:
+def _sparse_eigenpairs(ids: list[str], N, k: int, trivial: np.ndarray,
+                       notes: list[str] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """The k + 1 smallest eigenpairs of the normalized Laplacian of one large connected piece.
 
-    Two shapes crowd the small eigenvalues together and make Lanczos slow, and both factorize
-    cheaply, so they go to shift-invert: a piece that is at least half hanging trees and
-    chains around a small core (a 50,000-node tree: under a second against a minute), and a
-    piece that is a narrow band once reordered (a ring, a mesh). Everything else goes to
-    Lanczos, which is quick on well-knit graphs and never factorizes; factorizing one of those
-    is what used to take a minute at 10,000 nodes.
+    Lanczos on the largest eigenvalues of N is quick on a well-knit piece and factorizes
+    nothing; factorizing one is what used to take a minute at 10,000 nodes. Two shapes crowd
+    the small eigenvalues together and make Lanczos crawl, and both are cheap to solve exactly
+    by shift-invert: a piece with hanging trees and chains (they are eliminated, see
+    _peeled_shift_invert), and a narrow band (a ring lattice, a mesh). Every solver has a fixed
+    allowance. If the one chosen runs out, the piece gets approximate vectors from a fixed
+    number of block iterations and a note says so, so no shape runs for minutes.
     """
-    from scipy.sparse.linalg import ArpackNoConvergence
-
-    if _core_size(N) <= min(DIRECT_CORE_LIMIT, N.shape[0] // 2):
-        return _shift_invert(N, k + 1, ids)
-    banded = _banded_shift_invert(N, k + 1, ids)
-    if banded is not None:
-        return banded
+    n = N.shape[0]
     try:
+        peeled = _peel(N)
+        if peeled.sum() * PEEL_SHARE >= n:
+            return _peeled_shift_invert(N, k + 1, ids, peeled)
+        banded = _banded_shift_invert(N, k + 1, ids)
+        if banded is not None:
+            return banded
         return _lanczos(N, k + 1, ids, LANCZOS_RESTARTS)
-    except ArpackNoConvergence as e:
-        raise ValueError(
-            "the spectral embedding did not converge on this graph (its smallest eigenvalues "
-            "are too close together); use basis='role' or a force-directed layout instead") from e
+    except _NotConvergedError:
+        w, v, residual = _approximate(ids, N, k, trivial)
+    if notes is not None:
+        notes.append(
+            f"The eigen-solver did not converge on a connected piece of {n} nodes, so that "
+            f"piece's positions are approximate (largest eigenvector residual {residual:.0e}). "
+            "Read its fine detail with care, and compare with a force-directed layout.")
+    return w, v
 
 
-def _spectral_embedding(ids: list[str], A, dims: int) -> np.ndarray:
+def _spectral_embedding(ids: list[str], A, dims: int,
+                        notes: list[str] | None = None) -> np.ndarray:
     """Eigenvectors of one connected piece's normalized Laplacian: the smallest, minus the trivial one."""
     import scipy.sparse as sp
 
     n = A.shape[0]
-    dinv = sp.diags(1.0 / np.sqrt(np.asarray(A.sum(axis=1)).ravel()))
+    root = np.sqrt(np.asarray(A.sum(axis=1)).ravel())
+    dinv = sp.diags(1.0 / root)
     N = (dinv @ A @ dinv).tocsr()
     if n <= DENSE_LIMIT:
         w, v = np.linalg.eigh(np.eye(n) - N.toarray())
     else:
-        w, v = _sparse_eigenpairs(ids, N, dims)
+        w, v = _sparse_eigenpairs(ids, N, dims, (root / np.linalg.norm(root))[:, None], notes)
     v = v[:, np.argsort(w, kind="stable")][:, 1 : dims + 1]
     # an eigenvector's sign is arbitrary; fix it so the same piece is never mirrored
     return v * np.where((v**3).sum(axis=0) < 0, -1.0, 1.0)
@@ -296,7 +389,8 @@ def _small_piece_block(cells: list[tuple[np.ndarray, np.ndarray]]) -> list[tuple
     return [(np.concatenate([p for p, _ in cells]), np.vstack(placed))]
 
 
-def _spectral_layout(ids: list[str], A, dims: int, projection: str) -> tuple[np.ndarray, str]:
+def _spectral_layout(ids: list[str], A, dims: int, projection: str,
+                     notes: list[str] | None = None) -> tuple[np.ndarray, str]:
     """Spectral positions, one piece at a time, packed in rows.
 
     Each extra piece adds a zero eigenvalue, and a solver returns those in an arbitrary mix,
@@ -309,7 +403,8 @@ def _spectral_layout(ids: list[str], A, dims: int, projection: str) -> tuple[np.
     cells = []
     for j, p in enumerate(_pieces(A)):
         if len(p) >= 5:
-            emb = _spectral_embedding([ids[i] for i in p], A[p][:, p], max(2, min(dims, len(p) - 2)))
+            emb = _spectral_embedding([ids[i] for i in p], A[p][:, p],
+                                      max(2, min(dims, len(p) - 2)), notes)
             local, used = _project(emb, projection, "spectral")
             if j == 0:
                 method = used
@@ -423,14 +518,15 @@ BASES = ("role", "spectral")
 
 def compute_similarity_positions(
     graph: dict, dims: int = 8, projection: str = "auto", extent: float = 900.0,
-    basis: str = "spectral",
+    basis: str = "spectral", notes: list[str] | None = None,
 ) -> tuple[list[dict], str]:
     """Positions for every node, by structural similarity.
 
     graph: the dict produced by parse_gexf. basis: "role" (role features) or "spectral"
     (Laplacian eigenmaps). projection: "auto", "umap", "tsne", or the base projection,
     named "spectral" or "pca" (either name gives the basis's own base). Returns
-    ([{id, x, y}, ...], method), where method names the projection actually used.
+    ([{id, x, y}, ...], method), where method names the projection actually used. notes, when
+    given, receives a sentence for each piece whose embedding is approximate.
     """
     if basis not in BASES:
         raise ValueError(f"basis must be one of {', '.join(BASES)}, not {basis!r}")
@@ -443,7 +539,7 @@ def compute_similarity_positions(
     if basis == "role":
         xy, method = _project(_role_features(A), projection, "pca")
     else:
-        xy, method = _spectral_layout(ids, A, dims, projection)
+        xy, method = _spectral_layout(ids, A, dims, projection, notes)
     xy = xy - xy.mean(axis=0)
     spread = float(max(xy.std(axis=0).max(), 1e-9))
     xy = xy * (extent / (spread * 4.0))

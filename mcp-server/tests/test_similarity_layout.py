@@ -89,7 +89,9 @@ GRAPHS = {
     "complete bipartite": lambda: complete_bipartite(6, 9),
     "disjoint copies": lambda: copies(irregular(30), 3),
     "long cycle, sparse solver": lambda: cycle(1600),
-    "tree, shift-invert solver": lambda: tree(1700),
+    "tree, peeled": lambda: tree(1700),
+    "core with chains, peeled": lambda: core_with_chains(1700, 8000),
+    "mixture, peeled": lambda: mixture(1700, 8000),
     "mesh, banded solver": lambda: grid(45),
 }
 
@@ -214,6 +216,104 @@ def path(n):
     return _graph(names, list(zip(names, names[1:])))
 
 
+def grid(side):
+    names = [[f"g{i:03d}_{j:03d}" for j in range(side)] for i in range(side)]
+    pairs = [(names[i][j], names[i + 1][j]) for i in range(side - 1) for j in range(side)]
+    pairs += [(names[i][j], names[i][j + 1]) for i in range(side) for j in range(side - 1)]
+    return _graph([k for row in names for k in row], pairs)
+
+
+# The shapes whose smallest eigenvalues crowd together near zero. n nodes, about m edges.
+
+def _numbered(n, pairs):
+    return _graph([f"n{i}" for i in range(n)], [(f"n{a}", f"n{b}") for a, b in pairs])
+
+
+def _knit(size, m, rng, offset=0):
+    """A well-knit part: a ring through its nodes plus m random ties."""
+    ring = [(offset + i, offset + (i + 1) % size) for i in range(size)]
+    return ring + [(offset + int(a), offset + int(b)) for a, b in rng.integers(0, size, (m, 2))
+                   if a != b]
+
+
+def _clique(nodes):
+    return [(a, b) for i, a in enumerate(nodes) for b in nodes[i + 1:]]
+
+
+def _hang(pairs, anchors, first, last, lengths, rng, tie_far_end=False):
+    """Chains over nodes first..last-1, each off a random anchor, optionally tied back at the far end."""
+    v = first
+    while v < last:
+        prev = int(rng.integers(0, anchors))
+        for _ in range(min(int(rng.integers(*lengths)), last - v)):
+            pairs.append((prev, v))
+            prev = v
+            v += 1
+        if tie_far_end:
+            pairs.append((prev, int(rng.integers(0, anchors))))
+
+
+def core_with_chains(n, m, seed=1):
+    """Half the nodes a well-knit core; the rest chains of 5 to 200 hanging off it."""
+    rng = np.random.default_rng(seed)
+    pairs = _knit(n // 2, m - n, rng)
+    _hang(pairs, n // 2, n // 2, n, (5, 200), rng)
+    return _numbered(n, pairs)
+
+
+def core_with_long_paths(n, m, seed=1):
+    """A well-knit core of a fifth of the nodes; the rest long paths tied to it at both ends."""
+    rng = np.random.default_rng(seed)
+    pairs = _knit(n // 5, m - n, rng)
+    _hang(pairs, n // 5, n // 5, n, (n // 100, n // 16), rng, tie_far_end=True)
+    return _numbered(n, pairs)
+
+
+def barbell(n, m, seed=1):
+    """Two cliques holding the edges, joined by a path through every other node."""
+    k = max(4, int(np.sqrt(m)))
+    between = [k - 1, *range(2 * k, n), k]
+    return _numbered(n, _clique(range(k)) + _clique(range(k, 2 * k)) + list(zip(between, between[1:])))
+
+
+def lollipop(n, m, seed=1):
+    """One clique holding the edges, with a path through every other node hanging off it."""
+    k = max(4, int(np.sqrt(2 * m)))
+    tail = [0, *range(k, n)]
+    return _numbered(n, _clique(range(k)) + list(zip(tail, tail[1:])))
+
+
+def caterpillar(n, m=None, seed=1):
+    """A spine of a fifth of the nodes, each spine node with four leaves."""
+    spine = n // 5
+    return _numbered(n, [(i, i + 1) for i in range(spine - 1)]
+                     + [(v % spine, v) for v in range(spine, n)])
+
+
+def mixture(n, m, seed=1):
+    """A core with hanging chains, long paths tied at both ends, a clique at the end of a long
+    path, and a caterpillar."""
+    rng = np.random.default_rng(seed)
+    core = n // 4
+    pairs = _knit(core, max(core, m - n - n // 2), rng)
+    _hang(pairs, core, core, n // 2, (5, 200), rng)
+    _hang(pairs, core, n // 2, 3 * n // 4, (n // 100, n // 16), rng, tie_far_end=True)
+    v = 3 * n // 4
+    size = max(4, int(np.sqrt(n)))
+    pairs += _clique(range(v, v + size))
+    line = [v, *range(v + size, 7 * n // 8), 0]
+    pairs += list(zip(line, line[1:]))
+    v = 7 * n // 8
+    spine = list(range(v, v + (n - v) // 5))
+    pairs += list(zip(spine, spine[1:])) + [(spine[0], 1)]
+    pairs += [(spine[u % len(spine)], u) for u in range(spine[-1] + 1, n)]
+    return _numbered(n, pairs)
+
+
+SLOW_SHAPES = {"core with chains": core_with_chains, "core with long paths": core_with_long_paths,
+               "barbell": barbell, "lollipop": lollipop, "caterpillar": caterpillar,
+               "mixture": mixture}
+
 ONE_PIECE = {
     "irregular 300": lambda: irregular(300),
     "irregular 1500, weighted": lambda: irregular(1500, weighted=True),
@@ -223,24 +323,37 @@ ONE_PIECE = {
     "complete bipartite 30x50": lambda: complete_bipartite(30, 50),
     "tree 1500": lambda: tree(1500),
     "path 400": lambda: path(400),
+    **{f"{name} 600": (lambda make=make: make(600, 3000)) for name, make in SLOW_SHAPES.items()},
 }
+# Nothing peels off a complete bipartite graph, so the peeling solvers have nothing to do there.
+PEELABLE = [name for name in ONE_PIECE if name != "complete bipartite 30x50"]
+SOLVERS = ([("dense", name) for name in ONE_PIECE] + [("lanczos", name) for name in ONE_PIECE]
+           + [("band", name) for name in ONE_PIECE]
+           + [("peeled, core factorized", name) for name in PEELABLE]
+           + [("peeled, core by conjugate gradients", name) for name in PEELABLE])
 
 
 def _force(monkeypatch, solver):
     """Send every piece to one solver, whatever its size and shape."""
     monkeypatch.setattr(similarity, "DENSE_LIMIT", 10**9 if solver == "dense" else 0)
-    monkeypatch.setattr(similarity, "_core_size", lambda _: 0 if solver == "shift-invert" else 10**9)
+    monkeypatch.setattr(similarity, "PEEL_SHARE", 10**9 if solver.startswith("peeled") else 0)
+    monkeypatch.setattr(similarity, "DIRECT_CORE_LIMIT",
+                        10**9 if solver == "peeled, core factorized" else 0)
     monkeypatch.setattr(similarity, "BAND_SHARE", 0 if solver == "band" else 10**9)
+    # Small test graphs need more of these than a large one is given; running out is tested apart.
+    monkeypatch.setattr(similarity, "LANCZOS_RESTARTS", 20_000)
+    monkeypatch.setattr(similarity, "CG_ITERATIONS", 5_000)
+    monkeypatch.setattr(similarity, "_approximate", None)
 
 
-@pytest.mark.parametrize("name", list(ONE_PIECE))
-@pytest.mark.parametrize("solver", ["dense", "lanczos", "shift-invert", "band"])
+@pytest.mark.parametrize("solver,name", SOLVERS)
 def test_the_embedding_is_made_of_laplacian_eigenvectors(name, solver, monkeypatch):
-    # All four solvers are held to the dense reference, repeated eigenvalues included: each
+    # Every exact solver is held to the dense reference, repeated eigenvalues included: each
     # column must be an eigenvector (small residual) and the eigenvalues must be the smallest
     # non-trivial ones, with their multiplicity. Lanczos from a single start vector finds one
     # eigenvector per distinct eigenvalue, so on the 1,500-node ring it used to return every
-    # other eigenvalue until the repeated ones were looked for.
+    # other eigenvalue until the repeated ones were looked for. Peeling the hanging trees and
+    # chains is exact elimination, so its vectors are held to the same reference.
     _force(monkeypatch, solver)
     graph = ONE_PIECE[name]()
     ids, adjacency = _adjacency(graph)
@@ -257,7 +370,8 @@ def test_the_embedding_is_made_of_laplacian_eigenvectors(name, solver, monkeypat
     np.testing.assert_allclose(np.sort(values), reference[1:dims + 1], atol=1e-7)
 
 
-@pytest.mark.parametrize("solver", ["lanczos", "shift-invert", "band"])
+@pytest.mark.parametrize("solver", ["lanczos", "band", "peeled, core factorized",
+                                    "peeled, core by conjugate gradients"])
 @pytest.mark.parametrize("name", ["irregular 300", "cycle 60", "star 200", "tree 1500"])
 def test_the_iterative_solvers_repeat_themselves_within_one_process(name, solver, monkeypatch):
     # Graphs with few distinct eigenvalues exhaust the start vector, and the solver then draws
@@ -287,17 +401,57 @@ def test_disjoint_copies_of_one_graph_get_the_same_shape_each():
     np.testing.assert_allclose(shape(2), shape(0), atol=1e-6)
 
 
+# ─── Peeling ────────────────────────────────────────────────────
+
+def _peeled(graph):
+    ids, adjacency = _adjacency(graph)
+    return {k for k, gone in zip(ids, similarity._peel(adjacency)) if gone}
+
+
+def test_peeling_takes_hanging_trees_and_chains_and_keeps_the_knit_core():
+    # A complete graph on five nodes, with a two-node tail on k0 and a three-node chain from
+    # k1 round to k2.
+    core = [f"k{i}" for i in range(5)]
+    pairs = [(a, b) for i, a in enumerate(core) for b in core[i + 1:]]
+    pairs += [("k0", "tail1"), ("tail1", "tail2")]
+    pairs += [("k1", "chain1"), ("chain1", "chain2"), ("chain2", "chain3"), ("chain3", "k2")]
+    graph = _graph(core + ["tail1", "tail2", "chain1", "chain2", "chain3"], pairs)
+
+    assert _peeled(graph) == {"tail1", "tail2", "chain1", "chain2", "chain3"}
+
+
+def test_peeling_a_tree_or_a_ring_keeps_one_node_as_the_core():
+    for graph in (tree(40), path(9), star(6), cycle(12)):
+        assert len(_peeled(graph)) == len(graph["nodes"]) - 1
+
+    ring_with_tail = cycle(6)
+    ring_with_tail["nodes"] += [{"key": "s1"}, {"key": "s2"}]
+    ring_with_tail["edges"] += [{"source": "c3", "target": "s1"}, {"source": "s1", "target": "s2"}]
+    assert _peeled(ring_with_tail) == {"s1", "s2", "c1", "c2", "c3", "c4", "c5"}, \
+        "once the tail is gone a bare ring is left, and its first node is kept"
+
+
+def test_nothing_peels_off_a_graph_without_hanging_parts():
+    assert _peeled(complete_bipartite(4, 5)) == set()
+    assert _peeled(grid(6)) == {"g000_000", "g000_005", "g005_000", "g005_005"}, "the corners"
+
+
 # ─── Which solver a piece gets ──────────────────────────────────
 
-def _solvers_used(monkeypatch, graph):
+def _solvers_used(monkeypatch, graph, **kwargs):
     used = []
-    for name in ("_lanczos", "_shift_invert", "_inverse_eigenpairs"):
+    for name in ("_lanczos", "_peeled_shift_invert", "_banded_shift_invert", "_approximate"):
         real = getattr(similarity, name)
-        monkeypatch.setattr(similarity, name,
-                            lambda *a, _real=real, _name=name: used.append(_name) or _real(*a))
-    compute_similarity_positions(graph, projection="spectral")
-    return ["banded" if name == "_inverse_eigenpairs" else name for name in used
-            if not (name == "_inverse_eigenpairs" and "_shift_invert" in used)]
+
+        def spy(*a, _real=real, _name=name):
+            out = _real(*a)
+            if out is not None:
+                used.append(_name)
+            return out
+
+        monkeypatch.setattr(similarity, name, spy)
+    compute_similarity_positions(graph, projection="spectral", **kwargs)
+    return used
 
 
 def test_a_piece_at_the_dense_limit_is_solved_densely(monkeypatch):
@@ -305,109 +459,111 @@ def test_a_piece_at_the_dense_limit_is_solved_densely(monkeypatch):
 
 
 def test_a_well_knit_piece_above_the_dense_limit_goes_to_lanczos(monkeypatch):
-    assert _solvers_used(monkeypatch, irregular(similarity.DENSE_LIMIT + 1)) == ["_lanczos"]
+    rng = np.random.default_rng(8)
+    graph = _numbered(1600, _knit(1600, 8000, rng))
 
-
-def test_a_tree_above_the_dense_limit_goes_to_shift_invert(monkeypatch):
-    # Lanczos needs about a minute on a 50,000-node tree; factorizing a tree costs nothing.
-    assert _solvers_used(monkeypatch, tree(similarity.DENSE_LIMIT + 1)) == ["_shift_invert"]
-
-
-def grid(side):
-    names = [[f"g{i:03d}_{j:03d}" for j in range(side)] for i in range(side)]
-    pairs = [(names[i][j], names[i + 1][j]) for i in range(side - 1) for j in range(side)]
-    pairs += [(names[i][j], names[i][j + 1]) for i in range(side) for j in range(side - 1)]
-    return _graph([k for row in names for k in row], pairs)
-
-
-@pytest.mark.parametrize("make", [lambda: cycle(1600), lambda: grid(45)], ids=["ring", "mesh"])
-def test_a_ring_or_mesh_above_the_dense_limit_goes_to_the_banded_factor(monkeypatch, make):
-    # Lanczos crawls on these (a 50,000-node ring never finishes); in the right order they are
-    # a narrow band, which factorizes in a known, small amount of memory.
-    assert _solvers_used(monkeypatch, make()) == ["banded"]
-
-
-def test_a_band_too_big_to_store_is_left_to_lanczos(monkeypatch):
-    monkeypatch.setattr(similarity, "BAND_STORAGE_LIMIT", 1600 * 2)
-
-    assert _solvers_used(monkeypatch, cycle(1600)) == ["_lanczos"]
-
-
-def test_the_banded_factor_gives_the_same_layout_as_lanczos(monkeypatch):
-    # An irregular mesh has distinct eigenvalues, so both solvers must draw the same picture.
-    graph = grid(45)
-    extra = np.random.default_rng(2).integers(0, 44, (40, 2))
-    graph["edges"] += [{"source": f"g{i:03d}_{j:03d}", "target": f"g{i + 1:03d}_{j + 1:03d}"}
-                       for i, j in extra]
-    banded = by_id(compute_similarity_positions(graph, projection="spectral")[0])
-    monkeypatch.setattr(similarity, "BAND_SHARE", 10**9)
-
-    lanczos = by_id(compute_similarity_positions(graph, projection="spectral")[0])
-
-    worst = max(abs(a - b) for k in banded for a, b in zip(banded[k], lanczos[k]))
-    assert worst < 1e-3, "on a 900-unit map the two solvers disagree"
-
-
-def test_a_mostly_hanging_piece_goes_to_shift_invert_only_while_its_core_is_small(monkeypatch):
-    # A 400-node core with four leaves on every core node: 2,000 nodes, four fifths of them
-    # hanging. The core is what would be factorized, so its size decides.
-    core = irregular(400)
-    names = [n["key"] for n in core["nodes"]]
-    leaves = [(k, f"{k}-leaf{j}") for k in names for j in range(4)]
-    graph = _graph(names + [leaf for _, leaf in leaves],
-                   [(e["source"], e["target"]) for e in core["edges"]] + leaves)
-
-    assert _solvers_used(monkeypatch, graph) == ["_shift_invert"]
-
-    monkeypatch.setattr(similarity, "DIRECT_CORE_LIMIT", 399)
     assert _solvers_used(monkeypatch, graph) == ["_lanczos"]
 
 
-def test_core_size_counts_what_is_left_after_stripping_leaves():
-    def core(graph):
-        return similarity._core_size(_adjacency(graph)[1])
+@pytest.mark.parametrize("name", [*SLOW_SHAPES, "tree", "ring"])
+def test_a_piece_with_hanging_trees_and_chains_is_peeled(monkeypatch, name):
+    # Lanczos needs about a minute on a 50,000-node tree and never finishes a 50,000-node
+    # core with chains; eliminating the hanging parts costs nothing.
+    make = {**SLOW_SHAPES, "tree": lambda n, m: tree(n), "ring": lambda n, m: cycle(n)}[name]
 
-    lollipop = cycle(6)
-    lollipop["nodes"] += [{"key": "s1"}, {"key": "s2"}]
-    lollipop["edges"] += [{"source": "c0", "target": "s1"}, {"source": "s1", "target": "s2"}]
-
-    assert core(cycle(6)) == 6
-    assert core(lollipop) == 6, "the two-node tail is stripped, the ring stays"
-    assert core(star(5)) == 1
-    assert core(path(9)) == 1
-    assert core(tree(50)) == 1
+    assert _solvers_used(monkeypatch, make(1600, 8000)) == ["_peeled_shift_invert"]
 
 
-def test_a_piece_that_does_not_converge_is_refused_with_advice(monkeypatch):
-    # A long ring's smallest eigenvalues are crowded together; with one restart Lanczos cannot
-    # finish. The tool turns a ValueError into an error the person can act on.
-    monkeypatch.setattr(similarity, "LANCZOS_RESTARTS", 1)
+def test_a_mesh_above_the_dense_limit_goes_to_the_banded_factor(monkeypatch):
+    # Lanczos crawls on a mesh; in the right order it is a narrow band, which factorizes in a
+    # known, small amount of memory. Only its four corners peel, far too few to matter.
+    assert _solvers_used(monkeypatch, grid(45)) == ["_banded_shift_invert"]
+
+
+def test_a_band_too_big_to_store_is_left_to_lanczos(monkeypatch):
+    monkeypatch.setattr(similarity, "BAND_STORAGE_LIMIT", 45 * 45)
+    monkeypatch.setattr(similarity, "LANCZOS_RESTARTS", 20_000)
+
+    assert _solvers_used(monkeypatch, grid(45)) == ["_lanczos"]
+
+
+def test_the_exact_solvers_draw_the_same_picture(monkeypatch):
+    # An irregular mesh has distinct eigenvalues, so the banded factor and Lanczos must agree;
+    # so must peeling and Lanczos on a core with chains.
+    mesh = grid(45)
+    extra = np.random.default_rng(2).integers(0, 44, (40, 2))
+    mesh["edges"] += [{"source": f"g{i:03d}_{j:03d}", "target": f"g{i + 1:03d}_{j + 1:03d}"}
+                      for i, j in extra]
+    for graph in (mesh, core_with_chains(1600, 8000)):
+        monkeypatch.undo()
+        usual = by_id(compute_similarity_positions(graph, projection="spectral")[0])
+        _force(monkeypatch, "lanczos")
+        lanczos = by_id(compute_similarity_positions(graph, projection="spectral")[0])
+
+        worst = max(abs(a - b) for k in usual for a, b in zip(usual[k], lanczos[k]))
+        assert worst < 1e-3, "on a 900-unit map the two solvers disagree"
+
+
+# ─── Running out: an approximate layout and a note, never minutes of work ───
+
+def _unpeelable_ring_lattice(n):
+    """Every node tied to its two nearest neighbours each way: no node peels, tiny eigenvalues."""
+    return _numbered(n, [(i, (i + d) % n) for i in range(n) for d in (1, 2)])
+
+
+@pytest.mark.parametrize("starve", ["LANCZOS_RESTARTS", "CG_ITERATIONS"])
+def test_a_solver_that_runs_out_hands_over_to_the_approximate_one_and_says_so(monkeypatch, starve):
+    if starve == "LANCZOS_RESTARTS":
+        graph = _unpeelable_ring_lattice(1600)
+        monkeypatch.setattr(similarity, "BAND_SHARE", 10**9)
+    else:
+        graph = core_with_chains(1600, 8000)
+        monkeypatch.setattr(similarity, "DIRECT_CORE_LIMIT", 0)
+    monkeypatch.setattr(similarity, starve, 1)
+    notes = []
+
+    used = _solvers_used(monkeypatch, graph, notes=notes)
+
+    assert used == ["_approximate"]
+    assert len(notes) == 1
+    assert "1600 nodes" in notes[0] and "approximate" in notes[0]
+
+
+def test_an_approximate_layout_is_complete_finite_and_repeatable(monkeypatch):
+    graph = _unpeelable_ring_lattice(1600)
     monkeypatch.setattr(similarity, "BAND_SHARE", 10**9)
+    monkeypatch.setattr(similarity, "LANCZOS_RESTARTS", 1)
 
-    with pytest.raises(ValueError, match="did not converge.*basis='role'"):
-        compute_similarity_positions(cycle(1600), projection="spectral")
+    first, method = compute_similarity_positions(graph, projection="spectral")
+    second, _ = compute_similarity_positions(reordered(graph), projection="spectral")
+
+    assert method == "spectral" and len(first) == 1600
+    assert all(np.isfinite([p["x"], p["y"]]).all() for p in first)
+    assert by_id(first) == by_id(second)
 
 
-def test_the_solver_restarts_are_seeded_only_where_scipy_accepts_a_seed(monkeypatch):
-    import scipy.sparse.linalg as spl
+def test_the_approximate_solver_reports_its_true_residual_and_stays_off_the_trivial_vector():
+    graph = _unpeelable_ring_lattice(1600)
+    ids, adjacency = _adjacency(graph)
+    _, laplacian = _reference(graph)
+    trivial = np.full((1600, 1), 1 / 40.0)  # every node has four ties
+    normalized = adjacency / 4.0
 
-    seen = {}
+    w, v, residual = similarity._approximate(ids, normalized.tocsr(), 8, trivial)
 
-    def old_eigsh(matrix, k=6, v0=None):  # scipy before 1.17 has no rng argument
-        seen.update(k=k, v0=v0)
-        return "old"
+    assert w.shape == (9,) and v.shape == (1600, 9)
+    assert w[0] == 0.0 and np.array_equal(v[:, :1], trivial)
+    np.testing.assert_allclose(v.T @ v, np.eye(9), atol=1e-8)
+    assert residual == pytest.approx(np.linalg.norm(laplacian @ v - v * w, axis=0).max(), rel=1e-6)
+    assert residual < 0.1, "150 block iterations should be well on their way"
 
-    def new_eigsh(matrix, k=6, v0=None, rng=None):
-        seen.update(rng=rng)
-        return "new"
 
-    monkeypatch.setattr(spl, "eigsh", old_eigsh)
-    assert similarity._eigsh(None, k=3, v0=1) == "old"
-    assert seen == {"k": 3, "v0": 1}
+def test_a_layout_that_converged_leaves_no_note():
+    notes = []
 
-    monkeypatch.setattr(spl, "eigsh", new_eigsh)
-    assert similarity._eigsh(None, k=3) == "new"
-    assert seen["rng"].random() == np.random.default_rng(0).random()
+    compute_similarity_positions(core_with_chains(1600, 8000), projection="spectral", notes=notes)
+
+    assert notes == []
 
 
 def test_a_node_listed_twice_is_placed_once_and_reported_for_each_row():
@@ -422,23 +578,73 @@ def test_a_node_listed_twice_is_placed_once_and_reported_for_each_row():
 
 # ─── Quick ──────────────────────────────────────────────────────
 
-def random_graph(n, m, seed=1):
-    rng = np.random.default_rng(seed)
-    names = [f"n{i}" for i in range(n)]
-    return _graph(names, [(names[a], names[b]) for a, b in rng.integers(0, n, (m, 2)) if a != b])
+def _timed(graph):
+    started = time.perf_counter()
+    notes = []
+    positions, method = compute_similarity_positions(graph, projection="spectral", notes=notes)
+    elapsed = time.perf_counter() - started
+    assert len(positions) == len(graph["nodes"]) and method == "spectral"
+    assert notes == [], "the layout must be exact, not the approximate fallback"
+    return elapsed
 
 
 def test_10000_nodes_and_50000_edges_are_laid_out_within_the_time_bound():
     # About 64 seconds before the solver was replaced (a median of 179 on a busy machine) and
     # about 0.5 after on that busy machine, 1.4 at worst. The bound is three times the worst.
-    graph = random_graph(10_000, 50_000)
+    rng = np.random.default_rng(1)
+    graph = _numbered(10_000, [(a, b) for a, b in rng.integers(0, 10_000, (50_000, 2)) if a != b])
+
+    elapsed = _timed(graph)
+
+    assert elapsed < 5.0, f"took {elapsed:.1f} s"
+
+
+@pytest.mark.parametrize("name", list(SLOW_SHAPES))
+def test_the_slow_shapes_at_50000_nodes_and_250000_edges_are_laid_out_within_the_time_bound(name):
+    # These are the shapes Lanczos crawls on: a 50,000-node core with chains ran for four
+    # minutes and did not converge. Each must take about 10 seconds or less on a quiet machine;
+    # the slowest measured 8.4 on a busy one. The bound is three times the requirement.
+    graph = SLOW_SHAPES[name](50_000, 250_000)
+
+    elapsed = _timed(graph)
+
+    assert elapsed < 30.0, f"took {elapsed:.1f} s"
+
+
+def two_cubes_joined_by_a_strip(n):
+    """Two cube meshes joined by a strip three nodes wide and a fifth of the nodes long.
+
+    Built to defeat every exact solver: nothing peels, the cubes make the band too wide to
+    store, and the strip puts the smallest eigenvalues too close together for Lanczos.
+    """
+    side = round((2 * n // 5) ** (1 / 3))
+    size = side**3
+    cube = [(v, v + step) for v in range(size)
+            for step, place in ((side * side, v // (side * side)), (side, v // side % side),
+                                (1, v % side)) if place + 1 < side]
+    pairs = cube + [(a + size, b + size) for a, b in cube]
+    length, first = (n - 2 * size) // 3, 2 * size
+    for row in range(3):
+        start = first + row * length
+        pairs += [(start + i, start + i + 1) for i in range(length - 1)]
+        pairs += [(row, start), (size + row, start + length - 1)]
+    pairs += [(first + row * length + i, first + (row + 1) * length + i)
+              for row in range(2) for i in range(length)]
+    return _numbered(first + 3 * length, pairs)
+
+
+def test_a_shape_no_exact_solver_finishes_is_still_laid_out_quickly_and_says_so():
+    # No shape may run for minutes or end in an error. This one exhausts Lanczos, so it is
+    # placed by the approximate solver: about 14 seconds on a busy machine, most of it the
+    # Lanczos allowance. The bound is three times that.
+    graph = two_cubes_joined_by_a_strip(50_000)
+    notes = []
 
     started = time.perf_counter()
-    positions, method = compute_similarity_positions(graph, projection="spectral")
+    positions, _ = compute_similarity_positions(graph, projection="spectral", notes=notes)
     elapsed = time.perf_counter() - started
 
-    assert len(positions) == 10_000 and method == "spectral"
-    assert elapsed < TIME_BOUND_SECONDS, f"took {elapsed:.1f} s"
-
-
-TIME_BOUND_SECONDS = 5.0
+    assert len(positions) == len(graph["nodes"])
+    assert all(np.isfinite([p["x"], p["y"]]).all() for p in positions)
+    assert len(notes) == 1 and "approximate" in notes[0]
+    assert elapsed < 45.0, f"took {elapsed:.1f} s"

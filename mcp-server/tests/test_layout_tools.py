@@ -150,6 +150,34 @@ async def test_similarity_layout_asked_for_spectral_carries_no_fallback_note(mon
     assert "projection_note" not in out
 
 
+async def test_similarity_layout_passes_on_an_approximate_embedding_note(monkeypatch):
+    # A piece whose eigen-solver ran out is placed approximately; the person must be told.
+    from gephi_mcp_viewer import similarity
+    real = similarity.compute_similarity_positions
+
+    def approximate(graph, notes=None, **kwargs):
+        notes.append("The eigen-solver did not converge on a connected piece of 9 nodes.")
+        notes.append("And on one of 7 nodes.")
+        return real(graph, **kwargs)
+
+    monkeypatch.setattr(similarity, "compute_similarity_positions", approximate)
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(two_stars_gexf()))
+
+    out = json.loads(await gephi_mcp.gephi_similarity_layout(projection="spectral", finish_noverlap=False))
+
+    assert out["success"] is True
+    assert out["embedding_note"] == ("The eigen-solver did not converge on a connected piece of 9 "
+                                     "nodes. And on one of 7 nodes.")
+
+
+async def test_similarity_layout_that_converged_carries_no_embedding_note(monkeypatch):
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(two_stars_gexf()))
+
+    out = json.loads(await gephi_mcp.gephi_similarity_layout(projection="spectral", finish_noverlap=False))
+
+    assert "embedding_note" not in out
+
+
 async def test_similarity_layout_reading_note_does_not_promise_roles(monkeypatch):
     # Laplacian eigenmaps place closely linked nodes together, so map neighbours are often
     # directly connected: proximity is closeness, not role.

@@ -2015,10 +2015,13 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
     edges. A piece with repeated eigenvalues (a ring, a star, a grid) has no
     single spectral drawing; which one it gets follows the node ids, so it is
     stable for a graph but can turn when nodes are renamed. About 10,000 nodes
-    and 50,000 edges take under a second, 50,000 and 250,000 a few seconds. One
-    shape is slow and can fail to converge: tens of thousands of nodes in a
-    well-knit core with long chains hanging off it. The tool then returns an
-    error that says so, and basis="role" or a force layout is the way on.
+    and 50,000 edges take under a second, 50,000 and 250,000 a few seconds,
+    whatever the shape: hanging trees and chains, which slow an eigen-solver
+    down, are eliminated exactly before the rest is solved. The solver has a
+    fixed allowance of work. If a piece exhausts it, that piece is placed by an
+    approximate embedding instead and the result carries an embedding_note
+    naming the piece; pass the note on, and read that piece's fine detail
+    with care.
 
     IMPORTANT when presenting the default result: do not tell the person that
     nearby nodes "play the same role". Say that proximity means structurally
@@ -2050,8 +2053,9 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
         return fmt(exported)
     try:
         graph = parse_gexf(exported["content"])
+        embedding_notes: list[str] = []
         positions, method = compute_similarity_positions(
-            graph, dims=dimensions, projection=projection, basis=basis)
+            graph, dims=dimensions, projection=projection, basis=basis, notes=embedding_notes)
     except ImportError as e:
         return fmt({"success": False, "error": f"projection '{projection}' needs an optional package ({e.name}); use projection='spectral' which always works, or install the package"})
     except ValueError as e:
@@ -2074,6 +2078,8 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
     result = {"success": True, "layout": "similarity", "basis": basis, "projection_used": method,
               "nodes_positioned": len(positions),
               "reading_note": _SIMILARITY_NOTES[basis]}
+    if embedding_notes:
+        result["embedding_note"] = " ".join(embedding_notes)
     if projection == "auto" and method in ("spectral", "pca"):
         result["projection_note"] = (
             f"'auto' used {method} because umap-learn and scikit-learn are not installed where the "
