@@ -616,17 +616,22 @@ async def test_create_regex_column_body(rec):
 
 # ─── Group E: edge appearance + export formats ────────────────────────
 
+def _colouring(rec):
+    """The edge colouring request; a preview settings read and write follow it."""
+    return next(c for c in rec.calls if c["endpoint"] == "/appearance/edge/partition-color")
+
+
 async def test_color_edges_by_partition_default(rec):
     await out_of(gephi_mcp.gephi_color_edges_by_partition, column="rel_type")
-    assert rec.last["method"] == "POST"
-    assert rec.last["endpoint"] == "/appearance/edge/partition-color"
-    assert rec.last["json"] == {"column": "rel_type"}
+    assert rec.calls[0] == _colouring(rec)
+    assert _colouring(rec)["method"] == "POST"
+    assert _colouring(rec)["json"] == {"column": "rel_type"}
 
 
 async def test_color_edges_by_partition_with_colors(rec):
     await out_of(gephi_mcp.gephi_color_edges_by_partition, column="rel_type",
                  colors={"cites": [255, 0, 0], "coauthor": [0, 0, 255]})
-    assert rec.last["json"]["colors"] == {"cites": [255, 0, 0], "coauthor": [0, 0, 255]}
+    assert _colouring(rec)["json"]["colors"] == {"cites": [255, 0, 0], "coauthor": [0, 0, 255]}
 
 
 async def test_export_format_body(rec):

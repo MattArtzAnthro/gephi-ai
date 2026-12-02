@@ -306,7 +306,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_color_edges_by_partition
 - **Method**: POST `/appearance/edge/partition-color`
 - **Params**: `{column: str, colors?: {value: [r,g,b], ...}}`
-- **Notes**: The edge twin of `gephi_color_by_partition`: colors edges by a categorical EDGE column (relationship type, period, weight tier). Auto-palette if colors omitted. Coloring by a few relationship TYPES is when edge color earns its keep (unlike per-source coloring on dense graphs; see text-network-analysis.md). With a filter on, only the visible edges change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so. `gephi_export_legend` and `gephi_export_figure` key it, with swatches read back from the edges; a shared map (`gephi_export_web_map`) leaves it out, since its groups would name an edge column's values.
+- **Notes**: The edge twin of `gephi_color_by_partition`: colors edges by a categorical EDGE column (relationship type, period, weight tier). Auto-palette if colors omitted. Coloring by a few relationship TYPES is when edge color earns its keep (unlike per-source coloring on dense graphs; see text-network-analysis.md). With a filter on, only the visible edges change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so. Gephi's exports blend each edge's colour from its two nodes unless the preview setting `edge.color` is `original`, so a successful call sets it, and `preview_note` says when it did. `gephi_export_legend` and `gephi_export_figure` key it, with swatches read back from the edges, only while `edge.color` is `original`, and otherwise leave it out and say why; a shared map (`gephi_export_web_map`) leaves it out, since its groups would name an edge column's values.
 
 ### gephi_color_by_ranking
 - **Method**: POST `/appearance/ranking/color`
@@ -715,7 +715,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_export_legend
 - **Method**: draws an SVG key from the mappings applied in this session: node colour (by partition or ranking), node size, edge colour by partition, and edge width by weight. Swatch colours for a partition are read back from the graph (the edges, for edge colour), because Gephi assigns a palette itself when none is given and never reports which one.
 - **Params**: `{file: str}` (an `.svg` path).
-- **Returns**: `{success, file, items}` or `{success: false, error}` when nothing has been mapped.
+- **Returns**: `{success, file, items, left_out?}` or `{success: false, error}` when nothing has been mapped. `left_out` explains an edge colour key dropped because the export blends edge colours (`edge.color` not `original`).
 - **Notes**: answers gephi/gephi#511: Gephi has never shipped a legend. It describes only what was applied through these tools; styling done by hand in the Gephi window is invisible to it, so it REFUSES rather than guessing. A legend guessed from an unknown appearance is worse in a published figure than no legend. Pair it with a PNG or PDF export.
 
 ### gephi_export_web_map

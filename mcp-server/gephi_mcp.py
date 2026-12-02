@@ -1642,10 +1642,51 @@ async def gephi_color_edges_by_partition(column: str,
     usually reads as noise (see the text-network guidance), but coloring by a
     small set of relationship TYPES is exactly when edge color earns its keep.
     gephi_export_legend keys it, reading each group's colour back from the edges.
+
+    Gephi's exports blend each edge's colour from its two nodes unless the preview setting
+    edge.color is "original", so this sets it when the colouring succeeds; preview_note says
+    when it did.
     """
-    return _fmt_styled(await gephi.request("POST", "/appearance/edge/partition-color",
-                                           json_data=_body(column=column, colors=colors)),
-                       "color_edges_by_partition", column=column)
+    resp = await gephi.request("POST", "/appearance/edge/partition-color",
+                               json_data=_body(column=column, colors=colors))
+    if isinstance(resp, dict) and resp.get("success"):
+        LEDGER.record("color_edges_by_partition", column=column)
+        if not await _edges_drawn_in_own_colour():
+            done = await gephi.request("POST", "/preview/settings",
+                                       json_data={"edge.color": "original"})
+            resp["preview_note"] = (
+                "Set the export's edge.color from \"mixed\" (or unknown) to \"original\", so PNG, "
+                "PDF and SVG exports draw each edge in the colour given here rather than a blend "
+                "of its nodes' colours." if isinstance(done, dict) and done.get("success") else
+                "Exports still blend edge colours from their nodes: setting edge.color to "
+                "\"original\" failed. Set it with gephi_set_preview_settings before exporting.")
+    return fmt(resp)
+
+
+#: Why an edge colour key is left out: the export would not draw the colours it names.
+_EDGE_BLEND_NOTE = (
+    "Left out of the legend: the edge colours by {columns}, because the export's edge.color is "
+    "not \"original\" (Gephi's default, \"mixed\", blends each edge from its two nodes), so the "
+    "map does not show those colours. Set {{\"edge.color\": \"original\"}} with "
+    "gephi_set_preview_settings, export the map again, then the legend.")
+
+
+async def _edges_drawn_in_own_colour() -> bool:
+    """Whether Gephi's export draws each edge in its own colour (edge.color "original").
+    Anything else, or a setting that cannot be read, counts as no."""
+    resp = await gephi.request("GET", "/preview/settings")
+    settings = resp.get("settings") if isinstance(resp, dict) and resp.get("success") else None
+    return isinstance(settings, dict) and settings.get("edge.color") == "original"
+
+
+async def _drop_blended_edge_colour(items: list[dict]) -> tuple[list[dict], str | None]:
+    """The legend items without an edge colour key the export would not draw, and why."""
+    edge = [i for i in items if i["channel"] == "edge colour"]
+    if not edge or await _edges_drawn_in_own_colour():
+        return items, None
+    columns = ", ".join(str(i.get("column")) for i in edge)
+    return [i for i in items if i["channel"] != "edge colour"], \
+        _EDGE_BLEND_NOTE.format(columns=columns)
 
 @_tool(name="gephi_color_by_ranking")
 async def gephi_color_by_ranking(column: str,
@@ -3275,13 +3316,18 @@ async def gephi_export_legend(file: str) -> str:
     the range a size mapping spans. Swatch colours are read back from the graph, because Gephi
     assigns a palette itself when none is given and never reports which one.
 
+    An edge colour key is drawn only while the export draws edges in their own colour (preview
+    edge.color "original"); otherwise left_out says why it was dropped.
+
     Refuses when nothing was mapped through these tools. Styling done by hand in the Gephi window
     is invisible here, and a legend guessed from an unknown appearance would be confidently wrong,
     which is worse for a published figure than having no legend at all.
 
     Pair it with a PNG or PDF export, or splice it into an SVG one. Answers gephi/gephi#511.
     """
-    items = LEDGER.legend_items()
+    items, left_out = await _drop_blended_edge_colour(LEDGER.legend_items())
+    if not items and left_out:
+        return fmt({"success": False, "error": left_out})
     if not items:
         return fmt({"success": False,
                     "error": ("Nothing to put in a legend: no colour, size, or width mapping has "
@@ -3300,7 +3346,10 @@ async def gephi_export_legend(file: str) -> str:
         Path(file).write_text(document, encoding="utf-8")
     except OSError as exc:
         return fmt({"success": False, "error": f"Could not write {file}: {exc}"})
-    return fmt({"success": True, "file": file, "items": resolved})
+    result: dict[str, Any] = {"success": True, "file": file, "items": resolved}
+    if left_out:
+        result["left_out"] = left_out
+    return fmt(result)
 
 
 @_tool(name="gephi_export_figure")
@@ -3376,7 +3425,10 @@ async def gephi_export_figure(
         return _partition_colours(graph, column, edges) if graph else None
 
     channels: list[dict] = []
-    for item in LEDGER.legend_items():
+    recorded, blended = await _drop_blended_edge_colour(LEDGER.legend_items())
+    if blended:
+        warnings.append(blended)
+    for item in recorded:
         entry = dict(item)
         if _is_partition(entry) and not entry.get("groups"):
             derived = colours_for(entry["column"], entry["channel"] == "edge colour")

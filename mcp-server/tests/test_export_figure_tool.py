@@ -241,3 +241,14 @@ async def test_the_figure_reads_swatches_from_the_exact_column_named(gephi, tmp_
 
     assert out["success"], out
     assert out["channels"][0]["groups"] == {"left": "#0072b2", "right": "#e69f00"}
+
+
+async def test_the_figure_leaves_edge_colour_out_while_the_export_blends_it(gephi, tmp_path):
+    """The stand-in answers the settings read with no edge.color, so it is not "original"."""
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="side")
+
+    out = await figure(file=str(tmp_path / "fig"), title="t", partition_column="side")
+
+    assert out["success"], out
+    assert [c["channel"] for c in out["channels"]] == ["node colour"]
+    assert any("edge.color" in w for w in out["warnings"])

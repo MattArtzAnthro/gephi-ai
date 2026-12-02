@@ -285,6 +285,12 @@ def edge_coloured_gexf(edges):
         for i, (s, t, kind, (r, g, b)) in enumerate(edges))
 
 
+#: Gephi's export draws each edge in its own colour only with edge.color "original"; its default,
+#: "mixed", blends the two end nodes' colours, so an edge colour key would describe nothing drawn.
+DRAWN_AS_THEIR_OWN = {"success": True, "settings": {"edge.color": "original"}}
+BLENDED = {"success": True, "settings": {"edge.color": "mixed"}}
+
+
 async def test_colouring_by_a_ranking_records_its_gradient(rec):
     await gephi_mcp.gephi_color_by_ranking(column="Degree", r_min=255, g_min=255, b_min=200,
                                            r_max=255, g_max=0, b_max=0)
@@ -314,7 +320,7 @@ async def test_colouring_edges_by_a_partition_is_recorded(rec):
 
 async def test_the_edge_colour_legend_reads_its_swatches_from_the_edges(rec, tmp_path):
     await gephi_mcp.gephi_color_edges_by_partition(column="type")
-    rec.responses = [{"success": True, "content": edge_coloured_gexf([
+    rec.responses = [DRAWN_AS_THEIR_OWN, {"success": True, "content": edge_coloured_gexf([
         ("a", "b", "kin", (78, 121, 167)),
         ("b", "c", "work", (225, 87, 89)),
         ("a", "c", "kin", (78, 121, 167)),
@@ -368,3 +374,65 @@ async def test_resetting_node_colour_forgets_a_ranking_colour(rec):
     await gephi_mcp.gephi_reset_appearance()
 
     assert gephi_mcp.LEDGER.legend_items() == []
+
+
+async def test_colouring_edges_makes_the_export_draw_each_edge_in_its_own_colour(rec):
+    rec.responses = [{"success": True}, BLENDED, {"success": True, "properties_set": 1}]
+
+    out = json.loads(await gephi_mcp.gephi_color_edges_by_partition(column="type"))
+
+    assert {"method": "POST", "endpoint": "/preview/settings",
+            "json": {"edge.color": "original"}} in rec.calls
+    assert "mixed" in out["preview_note"] and "original" in out["preview_note"]
+
+
+async def test_colouring_edges_leaves_an_export_already_drawing_their_own_colour(rec):
+    rec.responses = [{"success": True}, DRAWN_AS_THEIR_OWN]
+
+    out = json.loads(await gephi_mcp.gephi_color_edges_by_partition(column="type"))
+
+    assert [c["method"] for c in rec.calls if c["endpoint"] == "/preview/settings"] == ["GET"]
+    assert "preview_note" not in out
+
+
+async def test_a_refused_edge_colouring_touches_no_export_setting(rec):
+    rec.responses = [{"success": False, "error": "no such column"}]
+
+    await gephi_mcp.gephi_color_edges_by_partition(column="type")
+
+    assert "/preview/settings" not in rec.endpoints()
+
+
+async def test_the_legend_leaves_edge_colour_out_while_the_export_blends_it(rec, tmp_path):
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="type")
+    gephi_mcp.LEDGER.record("size_by_ranking", column="Degree", min_size=8, max_size=44)
+    rec.responses = [BLENDED]
+
+    path = tmp_path / "legend.svg"
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(path)))
+
+    assert out["success"] is True
+    assert [i["channel"] for i in out["items"]] == ["node size"]
+    assert "edge.color" in out["left_out"] and "mixed" in out["left_out"]
+    assert "/export/gexf" not in rec.endpoints()
+
+
+async def test_the_legend_refuses_when_blended_edge_colour_is_all_it_has(rec, tmp_path):
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="type")
+    rec.responses = [BLENDED]
+
+    path = tmp_path / "legend.svg"
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(path)))
+
+    assert out["success"] is False and "edge.color" in out["error"]
+    assert not path.exists()
+
+
+async def test_the_legend_leaves_edge_colour_out_when_the_setting_cannot_be_read(rec, tmp_path):
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="type")
+    gephi_mcp.LEDGER.record("size_by_ranking", column="Degree", min_size=8, max_size=44)
+    rec.responses = [{"success": False, "error": "no preview"}]
+
+    out = json.loads(await gephi_mcp.gephi_export_legend(file=str(tmp_path / "legend.svg")))
+
+    assert [i["channel"] for i in out["items"]] == ["node size"] and out["left_out"]
