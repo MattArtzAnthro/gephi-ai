@@ -855,3 +855,30 @@ def test_modularity_of_a_graph_with_no_ties_is_zero_and_draws_nothing(directed):
     before = rng.getstate()
     assert chance._modularity(g, rng) == 0
     assert rng.getstate() == before
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_r3_5_a_level_s_modularity_is_networkx_modularity_of_that_partition(directed):
+    """Louvain stops when a level raises modularity by no more than networkx's threshold, so the
+    level's modularity must be networkx's for the same partition, weights and self-loops
+    included."""
+    g = planted_groups(4, 8, 0.6, 0.05, seed=40, directed=directed)
+    rnd = random.Random(41)
+    for _, _, data in g.edges(data=True):
+        data["weight"] = rnd.randrange(1, 6)
+    g.add_edge("n3", "n3", weight=2)
+    nodes = list(g)
+    number = {n: i for i, n in enumerate(nodes)}
+    out = [{} for _ in nodes]
+    into = [{} for _ in nodes] if directed else out
+    for a, b, w in g.edges(data="weight", default=1):
+        out[number[a]][number[b]] = w
+        into[number[b]][number[a]] = w
+    out_degree, in_degree = chance._degrees(out, into, directed)
+    for partition in ([i // 8 for i in range(len(nodes))], [i % 3 for i in range(len(nodes))],
+                      [0] * len(nodes), list(range(len(nodes)))):
+        groups = [{nodes[i] for i, c in enumerate(partition) if c == k}
+                  for k in sorted(set(partition))]
+        expected = nx.community.modularity(g, groups)
+        found = chance._level_modularity(out, partition, out_degree, in_degree, directed)
+        assert found == pytest.approx(expected, abs=1e-12), partition[:10]
