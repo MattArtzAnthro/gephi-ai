@@ -4,7 +4,7 @@ import textwrap
 import pytest
 
 import gephi_mcp
-from gephi_mcp_viewer import parse_gexf
+from gephi_mcp_viewer import parse_gexf, resolve_column_key
 
 GEXF = textwrap.dedent("""\
     <?xml version="1.0" encoding="UTF-8"?>
@@ -839,3 +839,27 @@ async def test_label_clusters_restore_reports_a_refused_write(monkeypatch, tmp_p
     out = _json.loads(await gephi_mcp.gephi_label_clusters(partition_column="team", restore=True))
     assert out == {"success": False, "error": "Graph is busy"}
     assert "/preview/settings" not in calls     # labels stay shown while the originals are not back
+
+
+def test_edge_columns_carry_defaults_and_resolve_like_node_columns():
+    """An edge column's default fills an edge without a value; an exact name wins, a loose one
+    that fits two edge columns matches neither, and a loose one that fits one resolves."""
+    doc = ('<?xml version="1.0"?><gexf xmlns="http://gexf.net/1.3" '
+           'xmlns:viz="http://gexf.net/1.3/viz" version="1.3"><graph defaultedgetype="undirected">'
+           '<attributes class="edge">'
+           '<attribute id="r" title="rel_type" type="string"><default>kin</default></attribute>'
+           '<attribute id="s1" title="side a" type="string"/>'
+           '<attribute id="s2" title="Side_A" type="string"/></attributes>'
+           '<nodes><node id="a"/><node id="b"/></nodes><edges>'
+           '<edge id="0" source="a" target="b"><viz:thickness value="2"/>'
+           '<attvalues><attvalue for="s2" value="left"/></attvalues></edge>'
+           '</edges></graph></gexf>')
+    g = parse_gexf(doc)
+    assert g["edges"][0]["attributes"] == {"rel_type": "kin", "Side_A": "left"}
+    assert resolve_column_key(g, "rel type", edges=True) == "rel_type"
+    assert resolve_column_key(g, "Side_A", edges=True) == "Side_A"
+    assert resolve_column_key(g, "side a", edges=True) == "side a"
+    # "SIDE A" is loosely both "side a" and "Side_A": it reads neither, even though its loose
+    # form is the first column's exact name.
+    assert resolve_column_key(g, "SIDE A", edges=True) == "SIDE A"
+    assert resolve_column_key(g, "rel type") == "rel type", "node columns are a separate set"

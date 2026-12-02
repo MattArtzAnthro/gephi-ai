@@ -436,3 +436,11 @@ async def test_the_legend_leaves_edge_colour_out_when_the_setting_cannot_be_read
     out = json.loads(await gephi_mcp.gephi_export_legend(file=str(tmp_path / "legend.svg")))
 
     assert [i["channel"] for i in out["items"]] == ["node size"] and out["left_out"]
+
+
+async def test_colouring_edges_says_so_when_the_export_setting_could_not_be_changed(rec):
+    rec.responses = [{"success": True}, BLENDED, {"success": False, "error": "busy"}]
+
+    out = json.loads(await gephi_mcp.gephi_color_edges_by_partition(column="type"))
+
+    assert "failed" in out["preview_note"] and "gephi_set_preview_settings" in out["preview_note"]
