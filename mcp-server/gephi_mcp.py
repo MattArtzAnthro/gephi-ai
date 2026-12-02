@@ -135,9 +135,11 @@ def _is_behind(installed: str | None, latest: str | None) -> bool:
     if not installed or not latest:
         return False
     try:
-        return _semver(installed) < _semver(latest)
+        have, want = _semver(installed), _semver(latest)
     except Exception:
         return False
+    # A version with no number in it cannot be compared, so it is not "behind": we cannot tell.
+    return bool(have) and bool(want) and have < want
 
 
 async def _check_freshness(health: dict[str, Any]) -> dict[str, Any] | None:
@@ -2331,7 +2333,7 @@ async def _modularity_can_loop() -> bool:
     report Gephi's version; it also runs only on Gephi before 0.11.4, so that counts as yes."""
     health = await gephi.request("GET", "/health")
     version = health.get("gephi_version") if isinstance(health, dict) else None
-    return not version or _is_behind(version, MODULARITY_FIXED_IN)
+    return not version or not _semver(version) or _is_behind(version, MODULARITY_FIXED_IN)
 
 
 async def _run_modularity(resolution: float | None = None,

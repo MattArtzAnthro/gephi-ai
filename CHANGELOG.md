@@ -111,6 +111,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   and how far from an eigenvector it stopped. None of the shapes tried at 50,000 nodes needs
   it.
 
+- `gephi_health_check` no longer reports an update for a version it cannot read. A plugin or
+  server version with no number in it (a development build, say) compared as older than every
+  release, so the health check said an update was waiting. It now says nothing about versions it
+  cannot compare. The modularity guard still treats a Gephi whose version it cannot read as one
+  without the convergence fix.
 ### Changed
 
 - The MCP server's tests now run 99.6% of its lines, up from 95.9%: tests for the requests each

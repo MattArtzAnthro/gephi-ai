@@ -247,6 +247,43 @@ def test_semver_and_is_behind():
     assert g._is_behind("1.0.0", None) is False
 
 
+def test_a_version_with_no_number_in_it_is_never_called_out_of_date():
+    # "garbage" has no version number, so there is nothing to compare: the honest answer is
+    # "cannot tell", which must not read as "an update is waiting". It used to compare as older
+    # than every release.
+    import gephi_mcp as g
+    assert g._is_behind("garbage", "1.0.0") is False
+    assert g._is_behind("unknown", "0.0.1") is False
+    assert g._is_behind("1.0.0", "garbage") is False
+    assert g._is_behind("garbage", "garbage") is False
+    # A version that does carry a number is still compared.
+    assert g._is_behind("v0.9", "1.0.0") is True
+
+
+async def test_an_unreadable_plugin_version_is_not_reported_as_an_update(monkeypatch):
+    # Through the check itself: a plugin that reports a version with no number is not listed as
+    # behind the published one.
+    import gephi_mcp as g
+    g._freshness_cache.clear()
+    monkeypatch.delenv("GEPHI_SKIP_UPDATE_CHECK", raising=False)
+    monkeypatch.setattr(g, "__version__", "1.0.0")
+    monkeypatch.setattr(g.httpx, "AsyncClient", _latest_client({"server": "1.0.0", "nbm": "1.6.1"}))
+    r = await g._check_freshness({"version": "development build", "gephi_version": "0.11.4"})
+    assert r == {"available": False}
+
+
+async def test_a_gephi_whose_version_cannot_be_read_still_counts_as_able_to_loop(monkeypatch):
+    # The modularity guard errs the other way: a Gephi that cannot be shown to carry the fix is
+    # treated as one that does not.
+    import gephi_mcp as g
+
+    async def health(method, endpoint, **kw):
+        return {"success": True, "gephi_version": "development build"}
+
+    monkeypatch.setattr(g.gephi, "request", health)
+    assert await g._modularity_can_loop() is True
+
+
 async def test_freshness_opt_out(monkeypatch):
     import gephi_mcp as g
     g._freshness_cache.clear()
