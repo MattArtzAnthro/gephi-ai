@@ -237,7 +237,8 @@ def structural_profile(graph: dict) -> dict:
         "density": ((m if directed else 2 * m) / (n * (n - 1))) if n > 1 else 0.0,
         "degree": {
             "min": degrees[-1] if degrees else 0,
-            "median": degrees[n // 2] if degrees else 0,
+            # The median proper: with an even number of nodes, the mean of the middle two.
+            "median": statistics.median(degrees) if degrees else 0,
             "max": degrees[0] if degrees else 0,
             "top_5pct_edge_share": round(top_share, 3),
             "gini": round(_gini(degrees), 3),

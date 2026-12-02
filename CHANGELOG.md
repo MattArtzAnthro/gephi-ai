@@ -155,6 +155,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   raw.githubusercontent.com. Every test now starts with the lookup switched off, and any name
   lookup or connection that leaves the machine during a test is refused and fails that test,
   even when the code under test swallows the refusal.
+- `gephi_profile_graph` reports the median degree as the median. With an even number of nodes it
+  gave the lower of the two middle degrees, so a path of four nodes (degrees 1, 2, 2, 1) read 1
+  where the median is 1.5. `gephi_whatif`'s `median_degree` follows.
 
 ### Changed
 
