@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 6
-- **Completed**: 1
-- **Remaining**: 5
-- **Progress**: 17%
+- **Completed**: 2
+- **Remaining**: 4
+- **Progress**: 33%
 
 ---
 
@@ -24,7 +24,7 @@ _Completed tasks are ticked in place below._
   - Refuse an empty graph, a graph laid out at one point, and unknown columns (listing the existing ones)
   - Requirements: [R1.1], [R1.5], [R3.1], [R3.2], [R3.3], [R3.4], [R3.5], [R3.6]
 
-- [ ] 2. `web_map.render` and the page template
+- [x] 2. `web_map.render` and the page template
   - Test first: tests/test_web_map.py::test_r1_2_the_page_loads_nothing_from_the_network (fails: no template yet)
   - `gephi_mcp_viewer/web_map.html` with the vendored scripts inlined and the payload as escaped JSON
   - Search with an accessible label, details panel, neighbour highlight, caption, trimming note, legend slot

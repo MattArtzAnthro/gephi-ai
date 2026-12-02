@@ -140,3 +140,81 @@ def test_a_trimmed_graph_reports_what_it_shows_of_the_whole():
     p = web_map.select(graph, columns=None, anonymous=False)
     assert p["shown"] == {"nodes": 2, "edges": 1, "total_nodes": 3, "total_edges": 2,
                           "trimmed": True}
+
+
+# ─── The page ────────────────────────────────────────────────────────────────
+
+import re  # noqa: E402
+from importlib import resources  # noqa: E402
+
+HOSTILE = '</script><img src=x onerror="window.pwned=1">&amp;<!--'
+
+
+def page(graph, **kw):
+    payload = web_map.select(graph, columns=kw.pop("columns", ["group"]),
+                             anonymous=kw.pop("anonymous", False))
+    return web_map.render(payload, title=kw.pop("title", "Kin and work"),
+                          caption=kw.pop("caption", "Who works with whom; ForceAtlas2."),
+                          legend_svg=kw.pop("legend_svg", None))
+
+
+def embedded(html):
+    match = re.search(r'<script type="application/json" id="map-data">(.*?)</script>', html, re.S)
+    assert match, "the page carries its data in a JSON script element"
+    return json.loads(match.group(1))
+
+
+def test_r1_2_the_page_loads_nothing_from_the_network(graph):
+    template = (resources.files("gephi_mcp_viewer") / "web_map.html").read_text(encoding="utf-8")
+    own = re.sub(r"__[A-Z_]+__", "", template)
+    assert not re.search(r"""\b(src|href|action|poster)\s*=""", own, re.I)
+    assert not re.search(r"url\(|@import|fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon"
+                         r"|importScripts|<link|<iframe|<img|<object|<embed", own, re.I)
+    html = page(graph)
+    assert not re.search(r"<script[^>]*\bsrc=|<link\b|<iframe\b", html, re.I)
+    assert "__GRAPHOLOGY_JS__" not in html and "__SIGMA_JS__" not in html
+    assert "__MAP_DATA__" not in html
+
+
+def test_r1_1_the_page_embeds_the_payload_as_given(graph):
+    html = page(graph)
+    data = embedded(html)
+    assert data["nodes"] == web_map.select(graph, columns=["group"], anonymous=False)["nodes"]
+    assert (data["title"], data["caption"]) == ("Kin and work", "Who works with whom; ForceAtlas2.")
+
+
+def test_a_hostile_label_cannot_leave_the_data_element(graph):
+    graph["nodes"][0]["label"] = HOSTILE
+    html = page(graph, caption=HOSTILE, title=HOSTILE)
+    assert "<img" not in html.split('id="map-data">', 1)[1].split("</script>", 1)[0]
+    assert html.count("</script>") == page(parse_gexf(gexf(NODES, EDGES), max_nodes=99)
+                                           ).count("</script>")
+    data = embedded(html)
+    assert data["caption"] == HOSTILE
+    assert any(n["l"] == HOSTILE for n in data["nodes"])
+
+
+def test_a_value_that_reads_like_a_placeholder_stays_a_value(graph):
+    graph["nodes"][0]["label"] = "__SIGMA_JS__"
+    data = embedded(page(graph))
+    assert any(n["l"] == "__SIGMA_JS__" for n in data["nodes"])
+
+
+def test_r2_4_the_search_box_has_an_accessible_label(graph):
+    html = page(graph)
+    field = re.search(r"<input[^>]*\bid=\"search\"[^>]*>", html)
+    assert field, "a search field"
+    labelled = re.search(r'<label[^>]*\bfor="search"[^>]*>\s*\S', html) or "aria-label=" in field.group(0)
+    assert labelled
+
+
+@pytest.mark.parametrize("caption", ["", "   ", None])
+def test_r4_1_a_blank_caption_is_refused(graph, caption):
+    payload = web_map.select(graph, columns=None, anonymous=False)
+    with pytest.raises(web_map.WebMapError, match="caption"):
+        web_map.render(payload, title="t", caption=caption, legend_svg=None)
+
+
+def test_the_legend_goes_in_as_given(graph):
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>north</text></svg>'
+    assert embedded(page(graph, legend_svg=svg))["legend"] == svg

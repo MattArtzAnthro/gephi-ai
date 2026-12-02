@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network map</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --bg2: #f6f6f7; --fg: #1f2328; --fg2: #59636e; --line: #d9dce1;
+    --accent: #1d4ed8; --accent-bg: #eaf2fd;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1b1b1d; --bg2: #26262a; --fg: #ececef; --fg2: #a2a6ad; --line: #3a3a40;
+            --accent: #8ab4f8; --accent-bg: #1e3a5f; }
+  }
+  html, body { margin: 0; height: 100%; font-family: var(--font); font-size: 14px;
+               background: var(--bg); color: var(--fg); }
+  #container { position: absolute; inset: 0; }
+  .card { position: absolute; z-index: 30; background: color-mix(in srgb, var(--bg) 94%, transparent);
+          border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.10); }
+  #about { top: 12px; left: 12px; max-width: min(420px, calc(100% - 48px)); padding: 10px 14px; }
+  #about h1 { margin: 0 0 4px; font-size: 16px; }
+  #about p { margin: 0; color: var(--fg2); line-height: 1.4; }
+  #about #shown { margin-top: 6px; color: var(--fg); font-weight: 600; }
+  #finder { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+  #finder label { font-size: 12px; color: var(--fg2); }
+  #search { font: inherit; font-size: 13px; padding: 4px 8px; flex: 1; min-width: 0;
+            border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+  #search:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #hits { margin: 6px 0 0; padding: 0; list-style: none; max-height: 180px; overflow: auto; }
+  #hits button { display: block; width: 100%; text-align: left; padding: 3px 6px; font: inherit; font-size: 13px;
+                 color: var(--fg); background: none; border: 0; border-radius: 3px; cursor: pointer; }
+  #hits button:hover { background: var(--accent-bg); }
+  #count { font-size: 12px; color: var(--fg2); margin-top: 4px; }
+  #panel { bottom: 12px; left: 12px; padding: 10px 14px; max-width: min(320px, calc(100% - 48px));
+           max-height: 40%; overflow: auto; }
+  #panel h2 { margin: 0 0 6px; font-size: 15px; }
+  #panel dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
+  #panel dt { font-weight: 600; color: var(--fg2); }
+  #panel dd { margin: 0; overflow-wrap: anywhere; }
+  #panel .ties { color: var(--fg2); margin: 0 0 6px; }
+  #legend { top: 12px; right: 12px; padding: 4px; max-height: calc(100% - 90px); overflow: auto; }
+  #legend svg { display: block; max-width: 240px; height: auto; }
+  #zoom { bottom: 12px; right: 12px; display: flex; flex-direction: column; gap: 2px; padding: 3px; }
+  #zoom button { font: inherit; font-size: 15px; padding: 1px 8px; cursor: pointer; color: var(--fg);
+                 border: 1px solid var(--line); border-radius: 4px; background: var(--bg2); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 640px) {
+    #about { right: 12px; max-width: none; }
+    #legend { top: auto; bottom: 12px; right: 60px; max-height: 30%; }
+    #panel { bottom: auto; top: 50%; right: 12px; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<div id="container" aria-label="Network map; drag to pan, scroll to zoom"></div>
+<section id="about" class="card">
+  <h1 id="title"></h1>
+  <p id="caption"></p>
+  <p id="shown" hidden></p>
+  <div id="finder">
+    <label for="search">Find</label>
+    <input id="search" type="search" placeholder="Search node labels" autocomplete="off">
+  </div>
+  <div id="count" aria-live="polite"></div>
+  <ul id="hits"></ul>
+</section>
+<section id="panel" class="card" hidden aria-live="polite"></section>
+<aside id="legend" class="card" hidden aria-label="Legend"></aside>
+<div id="zoom" class="card">
+  <button id="z-in" type="button" aria-label="Zoom in">+</button>
+  <button id="z-out" type="button" aria-label="Zoom out">&minus;</button>
+  <button id="z-fit" type="button" aria-label="Show the whole map">&#x25A1;</button>
+</div>
+<script type="application/json" id="map-data">__MAP_DATA__</script>
+<script>__GRAPHOLOGY_JS__</script>
+<script>__SIGMA_JS__</script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const data = JSON.parse($("map-data").textContent);
+  const state = { query: "", matches: null, selected: null, neighbours: null };
+
+  // Every string from the data is written with textContent, never as markup.
+  document.title = data.title;
+  $("title").textContent = data.title;
+  $("caption").textContent = data.caption;
+  if (data.shown && data.shown.trimmed) {
+    const s = data.shown;
+    $("shown").textContent = `Showing ${s.nodes} of ${s.total_nodes} nodes and ${s.edges} of ` +
+      `${s.total_edges} edges: the highest-degree nodes and the ties between them.`;
+    $("shown").hidden = false;
+  }
+  if (data.legend) {
+    // The legend is SVG drawn by the server from escaped values; it is parsed as SVG, not HTML.
+    const svg = new DOMParser().parseFromString(data.legend, "image/svg+xml").documentElement;
+    if (svg && svg.nodeName.toLowerCase() === "svg") {
+      $("legend").appendChild(document.importNode(svg, true));
+      $("legend").hidden = false;
+    }
+  }
+
+  function rgb(c) {
+    if (!c) return [153, 153, 153];
+    if (c[0] === "#" && c.length >= 7) return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+    const m = String(c).match(/\d+(\.\d+)?/g);
+    return m ? m.slice(0, 3).map(Number) : [153, 153, 153];
+  }
+  // sigma composites premultiplied alpha, so a translucent colour is premultiplied here.
+  const rgba = (c, a) => { const [r, g, b] = rgb(c); return `rgba(${Math.round(r * a)},${Math.round(g * a)},${Math.round(b * a)},${a})`; };
+  const mix = (a, b) => { const x = rgb(a), y = rgb(b); return `rgb(${(x[0] + y[0]) >> 1},${(x[1] + y[1]) >> 1},${(x[2] + y[2]) >> 1})`; };
+
+  // Gephi sizes are canvas units; sigma sizes are pixel radii. Square-root scaling keeps the order.
+  let lo = Infinity, hi = -Infinity;
+  for (const n of data.nodes) { lo = Math.min(lo, n.s); hi = Math.max(hi, n.s); }
+  const big = data.nodes.length > 400, minPx = big ? 1.5 : 3, maxPx = big ? 10 : 16;
+  const px = (s) => hi > lo ? minPx + (maxPx - minPx) * Math.sqrt((s - lo) / (hi - lo)) : (minPx + maxPx) / 2;
+
+  const graph = new graphology.Graph({ multi: true, type: data.directed ? "directed" : "undirected" });
+  for (const n of data.nodes) {
+    graph.addNode(n.k, { label: n.l, x: n.x, y: n.y, size: px(n.s), color: n.c, attrs: n.a });
+  }
+  const edgeAlpha = 0.3;
+  for (const e of data.edges) {
+    const base = e.c || mix(graph.getNodeAttribute(e.s, "color"), graph.getNodeAttribute(e.t, "color"));
+    graph.addEdge(e.s, e.t, { size: Math.max(0.5, Math.min(e.w || 1, 4) * 0.6), color: rgba(base, edgeAlpha), base });
+  }
+
+  const textColour = () => getComputedStyle(document.documentElement).getPropertyValue("--fg").trim() || "#222";
+  const active = (node) => {
+    if (state.selected) return node === state.selected || state.neighbours.has(node);
+    if (state.matches) return state.matches.has(node);
+    return true;
+  };
+  const renderer = new Sigma(graph, $("container"), {
+    defaultEdgeType: data.directed ? "arrow" : "line",
+    labelColor: { color: textColour() }, labelFont: "system-ui, sans-serif", labelSize: 12,
+    zIndex: true,
+    nodeReducer: (node, attrs) => {
+      const out = { ...attrs };
+      if (active(node)) {
+        out.zIndex = 1;
+        if (node === state.selected || (state.matches && !state.selected)) { out.highlighted = true; out.forceLabel = true; }
+      } else {
+        out.color = rgba(attrs.color, 0.12); out.label = null; out.zIndex = 0;
+      }
+      return out;
+    },
+    edgeReducer: (edge, attrs) => {
+      const out = { ...attrs };
+      const [s, t] = graph.extremities(edge);
+      if (state.selected) {
+        if (s !== state.selected && t !== state.selected) out.hidden = true;
+        else { out.color = rgba(attrs.base, 0.9); out.zIndex = 1; }
+      } else if (state.matches && !(state.matches.has(s) || state.matches.has(t))) {
+        out.color = rgba(attrs.base, 0.05);
+      }
+      return out;
+    },
+  });
+  const camera = renderer.getCamera();
+
+  function showPanel(node) {
+    const panel = $("panel");
+    panel.replaceChildren();
+    const title = document.createElement("h2");
+    title.textContent = graph.getNodeAttribute(node, "label");
+    const ties = document.createElement("p");
+    ties.className = "ties";
+    const degree = graph.degree(node);
+    ties.textContent = `${degree} ${degree === 1 ? "tie" : "ties"}`;
+    panel.append(title, ties);
+    const attrs = graph.getNodeAttribute(node, "attrs") || {};
+    const shown = data.columns.filter(c => attrs[c] !== undefined);
+    if (shown.length) {
+      const list = document.createElement("dl");
+      for (const col of shown) {
+        const dt = document.createElement("dt"); dt.textContent = col;
+        const dd = document.createElement("dd"); dd.textContent = attrs[col];
+        list.append(dt, dd);
+      }
+      panel.append(list);
+    }
+    panel.hidden = false;
+  }
+  function select(node) {
+    state.selected = node;
+    state.neighbours = node ? new Set(graph.neighbors(node)) : null;
+    if (node) showPanel(node); else $("panel").hidden = true;
+    renderer.refresh();
+  }
+  function centreOn(node) {
+    const d = renderer.getNodeDisplayData(node);
+    if (d) camera.animate({ x: d.x, y: d.y, ratio: Math.min(camera.getState().ratio, 0.5) }, { duration: 300 });
+  }
+
+  function search(text) {
+    state.query = text;
+    const q = text.trim().toLowerCase();
+    const hits = $("hits");
+    hits.replaceChildren();
+    if (!q) {
+      state.matches = null;
+      $("count").textContent = "";
+    } else {
+      state.matches = new Set(graph.filterNodes((n, a) => String(a.label).toLowerCase().includes(q)));
+      $("count").textContent = `${state.matches.size} ${state.matches.size === 1 ? "match" : "matches"}`;
+      for (const node of [...state.matches].slice(0, 50)) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = graph.getNodeAttribute(node, "label");
+        button.addEventListener("click", () => { select(node); centreOn(node); });
+        item.append(button);
+        hits.append(item);
+      }
+    }
+    select(null);
+  }
+  $("search").addEventListener("input", (e) => search(e.target.value));
+  renderer.on("clickNode", ({ node }) => select(node));
+  renderer.on("clickStage", () => select(null));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { $("search").value = ""; search(""); }
+  });
+  $("z-in").addEventListener("click", () => camera.animatedZoom({ duration: 200 }));
+  $("z-out").addEventListener("click", () => camera.animatedUnzoom({ duration: 200 }));
+  $("z-fit").addEventListener("click", () => camera.animatedReset({ duration: 200 }));
+
+  // For the page's own tests: the graph, the renderer, and what is highlighted now.
+  window.webMap = {
+    graph, renderer,
+    state: () => ({
+      query: state.query,
+      matches: state.matches ? [...state.matches] : null,
+      selected: state.selected,
+      neighbours: state.neighbours ? [...state.neighbours] : null,
+    }),
+  };
+})();
+</script>
+</body>
+</html>
