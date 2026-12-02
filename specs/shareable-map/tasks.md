@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 6
-- **Completed**: 5
-- **Remaining**: 1
-- **Progress**: 83%
+- **Completed**: 6
+- **Remaining**: 0
+- **Progress**: 100%
 
 ---
 
@@ -48,8 +48,8 @@ _Completed tasks are ticked in place below._
 
 ### Phase 3: The page in a browser, and the docs
 
-- [ ] 5. Browser tests of the page
-  - Test first: tests/browser_web_map_test.py::test_r1_3_every_node_is_drawn_offline (fails: depends on the page behaving)
+- [x] 5. Browser tests of the page
+  - Test first: tests/web_map_browser.py::test_r1_3_every_node_is_drawn_offline (fails: depends on the page behaving)
   - Playwright on headless Chromium, with every request off the page aborted and logged
   - Pan and zoom, search, click details, neighbour highlight, restore, Tab focus, caption, trimming note, hostile label
   - A gate test that imports the browser test module

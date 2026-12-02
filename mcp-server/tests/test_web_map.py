@@ -427,3 +427,17 @@ async def test_a_refusal_from_select_is_an_error_result(fake, tmp_path):
 async def test_a_missing_folder_is_created(fake, tmp_path):
     out = await export(file=str(tmp_path / "a" / "b" / "m.html"))
     assert out["success"] is True and (tmp_path / "a" / "b" / "m.html").exists()
+
+
+def test_the_browser_tests_import_and_cover_the_page_criteria():
+    """They run by hand, so the gate checks they still import and still name each criterion."""
+    import web_map_browser as browser
+
+    names = " ".join(n for n in dir(browser) if n.startswith("test_"))
+    for criterion in ("r1_2", "r1_3", "r1_4", "r2_1", "r2_2", "r2_3", "r2_4", "r2_5", "r4_2",
+                      "r5_3"):
+        assert f"test_{criterion}_" in names, criterion
+    graph = browser.graph(trimmed=True)
+    page = web_map.render(web_map.select(graph, columns=["group"], anonymous=False),
+                          title="t", caption="c", legend_svg=None)
+    assert embedded(page)["shown"]["trimmed"] is True

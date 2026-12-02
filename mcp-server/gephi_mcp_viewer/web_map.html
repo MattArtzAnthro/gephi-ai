@@ -17,63 +17,75 @@
   }
   html, body { margin: 0; height: 100%; font-family: var(--font); font-size: 14px;
                background: var(--bg); color: var(--fg); }
-  #container { position: absolute; inset: 0; }
-  .card { position: absolute; z-index: 30; background: color-mix(in srgb, var(--bg) 94%, transparent);
-          border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.10); }
-  #about { top: 12px; left: 12px; max-width: min(420px, calc(100% - 48px)); padding: 10px 14px; }
+  body { display: flex; flex-direction: column; }
+  #about { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg2);
+           display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: flex-start; }
+  #about .text { flex: 1 1 420px; min-width: 0; }
   #about h1 { margin: 0 0 4px; font-size: 16px; }
   #about p { margin: 0; color: var(--fg2); line-height: 1.4; }
   #about #shown { margin-top: 6px; color: var(--fg); font-weight: 600; }
-  #finder { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+  #finder { flex: 0 1 280px; position: relative; display: flex; gap: 6px; align-items: center; }
   #finder label { font-size: 12px; color: var(--fg2); }
   #search { font: inherit; font-size: 13px; padding: 4px 8px; flex: 1; min-width: 0;
             border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
   #search:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #hits { margin: 6px 0 0; padding: 0; list-style: none; max-height: 180px; overflow: auto; }
+  #count { position: absolute; top: 100%; right: 0; font-size: 12px; color: var(--fg2); padding-top: 2px; }
+  #hits { position: absolute; z-index: 40; top: calc(100% + 18px); left: 0; right: 0; margin: 0; padding: 4px;
+          list-style: none; max-height: 220px; overflow: auto; background: var(--bg);
+          border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #hits:empty { display: none; }
   #hits button { display: block; width: 100%; text-align: left; padding: 3px 6px; font: inherit; font-size: 13px;
                  color: var(--fg); background: none; border: 0; border-radius: 3px; cursor: pointer; }
   #hits button:hover { background: var(--accent-bg); }
-  #count { font-size: 12px; color: var(--fg2); margin-top: 4px; }
-  #panel { bottom: 12px; left: 12px; padding: 10px 14px; max-width: min(320px, calc(100% - 48px));
-           max-height: 40%; overflow: auto; }
+  main { flex: 1; min-height: 0; display: flex; }
+  #stage { flex: 1; min-width: 0; position: relative; }
+  #container { position: absolute; inset: 0; }
+  #legend { flex: none; overflow: auto; padding: 8px; border-left: 1px solid var(--line); background: var(--bg2); }
+  #legend svg { display: block; max-width: 240px; height: auto; }
+  .card { position: absolute; z-index: 30; background: color-mix(in srgb, var(--bg) 94%, transparent);
+          border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.10); }
+  #panel { bottom: 12px; left: 12px; padding: 10px 14px; max-width: min(320px, calc(100% - 80px));
+           max-height: 45%; overflow: auto; }
   #panel h2 { margin: 0 0 6px; font-size: 15px; }
   #panel dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; }
   #panel dt { font-weight: 600; color: var(--fg2); }
   #panel dd { margin: 0; overflow-wrap: anywhere; }
   #panel .ties { color: var(--fg2); margin: 0 0 6px; }
-  #legend { top: 12px; right: 12px; padding: 4px; max-height: calc(100% - 90px); overflow: auto; }
-  #legend svg { display: block; max-width: 240px; height: auto; }
   #zoom { bottom: 12px; right: 12px; display: flex; flex-direction: column; gap: 2px; padding: 3px; }
   #zoom button { font: inherit; font-size: 15px; padding: 1px 8px; cursor: pointer; color: var(--fg);
                  border: 1px solid var(--line); border-radius: 4px; background: var(--bg2); }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media (max-width: 640px) {
-    #about { right: 12px; max-width: none; }
-    #legend { top: auto; bottom: 12px; right: 60px; max-height: 30%; }
-    #panel { bottom: auto; top: 50%; right: 12px; max-width: none; }
+    main { flex-direction: column; }
+    #legend { order: 2; max-height: 30%; border-left: 0; border-top: 1px solid var(--line); }
   }
 </style>
 </head>
 <body>
-<div id="container" aria-label="Network map; drag to pan, scroll to zoom"></div>
-<section id="about" class="card">
-  <h1 id="title"></h1>
-  <p id="caption"></p>
-  <p id="shown" hidden></p>
+<header id="about">
+  <div class="text">
+    <h1 id="title"></h1>
+    <p id="caption"></p>
+    <p id="shown" hidden></p>
+  </div>
   <div id="finder">
     <label for="search">Find</label>
     <input id="search" type="search" placeholder="Search node labels" autocomplete="off">
+    <div id="count" aria-live="polite"></div>
+    <ul id="hits"></ul>
   </div>
-  <div id="count" aria-live="polite"></div>
-  <ul id="hits"></ul>
-</section>
-<section id="panel" class="card" hidden aria-live="polite"></section>
-<aside id="legend" class="card" hidden aria-label="Legend"></aside>
-<div id="zoom" class="card">
-  <button id="z-in" type="button" aria-label="Zoom in">+</button>
-  <button id="z-out" type="button" aria-label="Zoom out">&minus;</button>
-  <button id="z-fit" type="button" aria-label="Show the whole map">&#x25A1;</button>
-</div>
+</header>
+<main>
+  <div id="stage">
+    <div id="container" aria-label="Network map; drag to pan, scroll to zoom"></div>
+    <section id="panel" class="card" hidden aria-live="polite"></section>
+    <div id="zoom" class="card">
+      <button id="z-in" type="button" aria-label="Zoom in">+</button>
+      <button id="z-out" type="button" aria-label="Zoom out">&minus;</button>
+      <button id="z-fit" type="button" aria-label="Show the whole map">&#x25A1;</button>
+    </div>
+  </div>
+  <aside id="legend" hidden aria-label="Legend"></aside>
+</main>
 <script type="application/json" id="map-data">__MAP_DATA__</script>
 <script>__GRAPHOLOGY_JS__</script>
 <script>__SIGMA_JS__</script>

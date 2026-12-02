@@ -164,10 +164,10 @@ Unit tests (`tests/test_web_map.py`) run in the gate with a recorded fake Gephi,
 `Recorder` pattern the edge-sensitivity tests use. It stands in for the plugin's `/export/gexf`
 by copying a fixture GEXF to the requested path.
 
-Browser tests (`tests/browser_web_map_test.py`) open a generated file in headless Chromium through
+Browser tests (`tests/web_map_browser.py`) open a generated file in headless Chromium through
 Playwright, with every request other than the file itself aborted and logged. pytest does not
 collect them in the gate, because the project environment has no browser. They are run by hand
-like the live tests, with `python3.12 -m pytest tests/browser_web_map_test.py`, before every
+like the live tests, with `python3.12 -m pytest tests/web_map_browser.py`, before every
 release that touches the page. A gate test imports the module, so it cannot rot unseen.
 
 | Criterion | Layer | What the test checks |
