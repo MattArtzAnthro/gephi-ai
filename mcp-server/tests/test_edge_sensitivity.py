@@ -891,3 +891,10 @@ def test_self_loops_do_not_reach_the_brokerage_measures():
     out = run(NODES, looped, {"kind": "top_rank", "metric": "constraint", "node": "x", "top": 1},
               directed=False)["variants"][0]
     assert out["value"] == pytest.approx(0.5)
+
+
+def test_r4_2_an_isolate_in_the_same_definition_is_not_counted_as_tied():
+    out = run([*NODES, {"id": "z", "label": "Z"}], BROKERED,
+              {"kind": "top_rank", "metric": "constraint", "node": "x", "top": 1},
+              directed=False)["variants"][0]
+    assert (out["rank"], out["tied_with"], out["holds"]) == (1, 0, True)

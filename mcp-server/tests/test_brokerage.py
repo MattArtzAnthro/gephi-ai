@@ -263,3 +263,22 @@ def test_top_per_role_orders_by_count_then_id_whatever_the_order_given():
                               {"id": "z", "count": 1}]
     assert brokerage.top_per_role(counts, ["liaison"], top=2)["total"] == [
         {"id": "m", "count": 3}, {"id": "b", "count": 1}]
+
+
+def test_r2_1_representative_and_gatekeeper_are_told_apart():
+    # a -> v -> c with groups (A, A, B): v carries its own group's tie out.
+    out = brokerage.roles(build([("a", "v"), ("v", "c")], directed=True),
+                          {"a": "A", "v": "A", "c": "B"})
+    assert out["counts"]["v"]["representative"] == 1 and out["counts"]["v"]["gatekeeper"] == 0
+    # (B, A, A): v lets a tie into its own group.
+    out = brokerage.roles(build([("a", "v"), ("v", "c")], directed=True),
+                          {"a": "B", "v": "A", "c": "A"})
+    assert out["counts"]["v"]["gatekeeper"] == 1 and out["counts"]["v"]["representative"] == 0
+
+
+def test_r2_4_undirected_paths_with_no_group_are_left_out_once_per_pair():
+    # Star around v: pairs {a, b}, {a, c}, {b, c}; c has no group, so two pairs are left out.
+    out = brokerage.roles(build([("v", "a"), ("v", "b"), ("v", "c")]),
+                          {"v": "X", "a": "X", "b": "Y", "c": None})
+    assert out["left_out"] == 2
+    assert out["counts"]["v"]["total"] == 1

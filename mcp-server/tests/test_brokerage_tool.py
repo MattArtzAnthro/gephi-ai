@@ -44,8 +44,10 @@ class Recorder:
         self.edge_list = edges() if edge_list is None else edge_list
         self.node_total = len(self.node_list) if node_total is None else node_total
         self.edge_total = len(self.edge_list) if edge_total is None else edge_total
-        self.columns = [{"id": c.lower(), "title": c, "type": "Double", "property": False}
-                        for c in columns]
+        # A name alone is a Double column; (name, type) gives the type the listing reports.
+        self.columns = [{"id": c.lower(), "title": c, "type": kind, "property": False}
+                        for c, kind in (c if isinstance(c, tuple) else (c, "Double")
+                                        for c in columns)]
         self.write_reply = write_reply or {"success": True, "set": len(self.node_list),
                                            "not_found": 0}
 
@@ -60,6 +62,12 @@ class Recorder:
         if method == "GET" and endpoint == "/graph/columns":
             return {"success": True, "target": "node", "columns": self.columns}
         if method == "POST" and endpoint == "/graph/columns/add":
+            # The plugin's own reply for a column the table already holds.
+            name = json_data["name"].lower()
+            held = next((c for c in self.columns if name in (c["id"], c["title"].lower())), None)
+            if held is not None:
+                return {"success": False, "error": f"Column already exists: {held['title']} "
+                                                  f"(id {held['id']})"}
             return {"success": True}
         if method == "POST" and endpoint == "/graph/nodes/attributes":
             return self.write_reply
@@ -347,11 +355,73 @@ async def test_r3_1_a_column_gephi_cannot_make_stops_the_write(monkeypatch, ledg
     assert rec.writes() == []
 
 
-async def test_r3_3_a_column_made_meanwhile_is_still_written(monkeypatch, ledger):
-    rec = use(monkeypatch, Failing("/graph/columns/add",
-                                   {"success": False, "error": "Column already exists"}))
+MADE_MEANWHILE = {"success": False, "error": "Column already exists: constraint (id constraint)"}
+
+
+async def test_r3_3_a_column_made_after_the_listing_is_refused_without_overwrite(monkeypatch,
+                                                                                  ledger):
+    rec = use(monkeypatch, Failing("/graph/columns/add", MADE_MEANWHILE))
     out = await run(write_columns=True)
+    assert out == {"success": False,
+                   "error": "Column constraint already exists. Pass overwrite=true to replace "
+                            "it, or leave write_columns off."}
+    assert rec.writes() == [] and ledger.receipt()["analyses"] == []
+
+
+async def test_r3_3_a_column_made_after_the_listing_is_replaced_with_overwrite(monkeypatch,
+                                                                                ledger):
+    rec = use(monkeypatch, Failing("/graph/columns/add", MADE_MEANWHILE))
+    out = await run(write_columns=True, overwrite=True)
     assert out["success"] is True and len(rec.writes()) == 1
+
+
+async def test_r3_1_a_write_that_misses_nodes_is_an_error_not_a_result(monkeypatch, ledger):
+    use(monkeypatch, Recorder(write_reply={"success": True, "set": 0, "not_found": 7}))
+    out = await run(write_columns=True)
+    assert out["success"] is False
+    assert "7 nodes" in out["error"] and "run gephi_brokerage again" in out["error"].lower()
+    assert ledger.receipt()["analyses"] == []
+
+
+@pytest.mark.parametrize("held", [("constraint", "Integer"), ("effective_size", "String"),
+                                  ("broker_total", "Double")])
+async def test_r3_1_overwrite_refuses_a_column_whose_type_would_change_the_values(
+        monkeypatch, ledger, held):
+    rec = use(monkeypatch, Recorder(columns=[held]))
+    out = await run(group_column="team", write_columns=True, overwrite=True)
+    name, kind = held
+    wanted = "integer" if name.startswith("broker_") else "double"
+    assert out == {"success": False,
+                   "error": f"Column {name} holds {kind} values, and its values here are "
+                            f"{wanted}s, so writing over it would change them. Delete or rename "
+                            "it with gephi_edit_column, or leave write_columns off."}
+    assert rec.writes() == []
+
+
+async def test_r3_1_overwrite_accepts_columns_of_the_same_kind(monkeypatch, ledger):
+    use(monkeypatch, Recorder(columns=[("constraint", "Double"), ("broker_total", "Integer"),
+                                       ("broker_liaison", "Long")]))
+    out = await run(group_column="team", write_columns=True, overwrite=True)
+    assert out["success"] is True
+
+
+async def test_r3_1_an_overwrite_clears_the_broker_columns_of_a_node_with_no_group(monkeypatch,
+                                                                                   ledger):
+    rec = use(monkeypatch, Recorder(node_list=nodes({**GROUP, "b2": None}),
+                                    columns=[("broker_total", "Integer")]))
+    out = await run(group_column="team", write_columns=True, overwrite=True)
+    sent = written_values(rec)
+    assert "b2" not in out["roles"]
+    assert all(sent["b2"][f"broker_{r}"] is None for r in [*brokerage.ROLES_DIRECTED, "total"])
+    assert sent["b2"]["constraint"] == out["holes"]["b2"]["constraint"] is not None
+
+
+async def test_r2_4_a_node_row_with_no_attributes_has_no_group(monkeypatch, ledger):
+    rows = nodes(isolate=False)
+    del next(r for r in rows if r["id"] == "b2")["attributes"]
+    use(monkeypatch, Recorder(node_list=rows))
+    out = await run(group_column="team")
+    assert "b2" not in out["roles"] and out["left_out_paths"] == 5
 
 
 # ─── R4.4 and R4.6: the claim-verifier and the docs ───────────────────────────

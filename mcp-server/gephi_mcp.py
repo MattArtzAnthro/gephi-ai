@@ -5044,27 +5044,48 @@ def _brokerage_columns(roles: list[str] | None) -> list[tuple[str, str]]:
     return columns
 
 
-async def _existing_node_columns(names: list[str]) -> list[str] | dict[str, Any]:
-    """Which of `names` the node table already holds, matched by id or title without case, as
-    the plugin matches them; or the failed listing."""
+#: The column types an overwrite may write into without Gephi converting the values.
+_SAME_KIND = {"double": ("Double",), "integer": ("Integer", "Long")}
+
+
+def _exists_error(names: list[str]) -> dict[str, Any]:
+    listed = ", ".join(names)
+    error = (f"Columns {listed} already exist. Pass overwrite=true to replace them, "
+             if len(names) > 1 else
+             f"Column {listed} already exists. Pass overwrite=true to replace it, ")
+    return {"success": False, "error": error + "or leave write_columns off."}
+
+
+async def _existing_node_columns(names: list[str]) -> dict[str, str] | dict[str, Any]:
+    """{name: Gephi type} for each of `names` the node table already holds, matched by id or
+    title without case, as the plugin matches them; or the failed listing, marked by its
+    "success" key."""
     listing = await gephi.request("GET", "/graph/columns", params={"target": "node"})
     if not listing.get("success", True):
-        return listing
-    held = {str(c.get(k, "")).strip().lower() for c in listing.get("columns") or []
-            for k in ("id", "title")}
-    return [n for n in names if n.lower() in held]
+        return {"success": False, **listing}
+    held: dict[str, str] = {}
+    for column in listing.get("columns") or []:
+        for key in ("id", "title"):
+            held.setdefault(str(column.get(key, "")).strip().lower(), str(column.get("type")))
+    return {n: held[n.lower()] for n in names if n.lower() in held}
 
 
-async def _write_brokerage_columns(result: dict[str, Any], columns: list[tuple[str, str]]
-                                   ) -> dict[str, Any] | None:
+async def _write_brokerage_columns(result: dict[str, Any], columns: list[tuple[str, str]],
+                                   overwrite: bool) -> dict[str, Any] | None:
     """Make the columns with number types, then send every node's values in one batch. An
     undefined value is sent empty, so an overwritten column keeps no stale value. Returns the
-    failure, or None."""
+    failure, or None.
+
+    A column another session made after the listing is found here, as "already exists", and is
+    refused like a listed one unless `overwrite`."""
     for name, kind in columns:
         made = await gephi.request("POST", "/graph/columns/add",
                                    json_data={"name": name, "type": kind, "target": "node"})
-        if not made.get("success", True) and "already exists" not in str(made.get("error")):
-            return made
+        if not made.get("success", True):
+            if "already exists" not in str(made.get("error")):
+                return made
+            if not overwrite:
+                return _exists_error([name])
     roles = result.get("roles") or {}
     updates = []
     for node, holes in result["holes"].items():
@@ -5074,7 +5095,17 @@ async def _write_brokerage_columns(result: dict[str, Any], columns: list[tuple[s
         updates.append({"id": node, "attributes": attributes})
     written = await gephi.request("POST", "/graph/nodes/attributes",
                                   json_data={"updates": updates})
-    return None if written.get("success", False) else written
+    if not written.get("success", False):
+        return written
+    missed = written.get("not_found") or 0
+    if missed:
+        # The plugin answers success when some ids are gone: the graph changed after the read.
+        return {"success": False,
+                "error": f"{missed} nodes measured here were no longer in Gephi when the columns "
+                         "were written, so the graph changed after it was read and the columns "
+                         "hold values for a graph that no longer exists. Run gephi_brokerage "
+                         "again with overwrite=true."}
+    return None
 
 
 @_tool(name="gephi_brokerage")
@@ -5101,7 +5132,8 @@ async def gephi_brokerage(group_column: str | None = None, weighted: bool = Fals
     top: rows in lowest_constraint and in each top_per_role list (1 to 1,000).
     write_columns: write constraint, effective_size and, with groups, broker_<role> and
       broker_total node columns to Gephi, for sizing or colouring the map. Without it the tool
-      only reads. An existing column of the same name is refused unless overwrite=true.
+      only reads. An existing column of the same name is refused unless overwrite=true,
+      and one holding another type is refused even then.
 
     Reads the whole graph (filters are ignored); refuses past 100,000 edges.
 
@@ -5158,15 +5190,19 @@ async def gephi_brokerage(group_column: str | None = None, weighted: bool = Fals
     if write_columns:
         names = [name for name, _ in columns]
         held = await _existing_node_columns(names)
-        if isinstance(held, dict):
+        if held.get("success") is False:
             return fmt(held)
         if held and not overwrite:
-            listed = ", ".join(held)
-            error = (f"Columns {listed} already exist. Pass overwrite=true to replace them, "
-                     if len(held) > 1 else
-                     f"Column {listed} already exists. Pass overwrite=true to replace it, ")
-            return fmt({"success": False, "error": error + "or leave write_columns off."})
-        failed = await _write_brokerage_columns(result, columns)
+            return fmt(_exists_error(list(held)))
+        for name, kind in columns:
+            if name in held and held[name] not in _SAME_KIND[kind]:
+                # Gephi converts a value to the column's type: 0.72 into an Integer column is 0.
+                return fmt({"success": False,
+                            "error": f"Column {name} holds {held[name]} values, and its values "
+                                     f"here are {kind}s, so writing over it would change them. "
+                                     "Delete or rename it with gephi_edit_column, or leave "
+                                     "write_columns off."})
+        failed = await _write_brokerage_columns(result, columns, overwrite)
         if failed is not None:
             return fmt(failed)
         result["columns_written"] = names
