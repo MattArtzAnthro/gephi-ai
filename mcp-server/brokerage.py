@@ -1,0 +1,138 @@
+"""Who brokers: structural holes and Gould-Fernandez brokerage roles.
+
+Betweenness counts shortest paths through a node; it says nothing about whether the node's
+contacts are otherwise unconnected, or which groups it joins. Burt's constraint and effective
+size measure the first: how far a node's contacts are tied to each other. Gould and Fernandez's
+roles measure the second: for each open two-step path a -> v -> c (a and c not tied), which groups
+a, v and c belong to.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import networkx as nx
+
+#: Rows listed per ranking unless the caller asks for another number.
+TOP = 10
+
+
+class BrokerageError(ValueError):
+    """A measurement that cannot be made as asked; the message says why."""
+
+
+def build_graph(node_ids: list[Any], edges: list[dict[str, Any]], directed: bool
+                ) -> tuple[nx.Graph, dict[str, int]]:
+    """One tie per pair with the weights of repeated ties added, and self-loops dropped.
+
+    Constraint is defined on one tie per pair, so repeated ties merge the way Gephi merges them
+    on import. A directed tie each way is two ties, not a repeat.
+    """
+    g: nx.Graph = nx.DiGraph() if directed else nx.Graph()
+    g.add_nodes_from(str(n) for n in node_ids)
+    loops = repeats = 0
+    for e in edges:
+        s, t = str(e["source"]), str(e["target"])
+        weight = 1.0 if e.get("weight") is None else float(e["weight"])
+        if s == t:
+            loops += 1
+        elif g.has_edge(s, t):
+            repeats += 1
+            g[s][t]["weight"] += weight
+        else:
+            g.add_edge(s, t, weight=weight)
+    return g, {"self_loops": loops, "repeated_ties": repeats}
+
+
+def _defined(value: float) -> float | None:
+    return None if value is None or math.isnan(value) else float(value)
+
+
+def holes(g: nx.Graph, *, weighted: bool) -> dict[str, dict[str, float | None]]:
+    """Each node's Burt constraint and effective size, from networkx; None for a node with no
+    ties, where both are undefined (never 0)."""
+    weight = "weight" if weighted else None
+    constraint = nx.constraint(g, weight=weight)
+    size = nx.effective_size(g, weight=weight)
+    return {n: {"constraint": _defined(constraint[n]), "effective_size": _defined(size[n])}
+            for n in g}
+
+
+def lowest_constraint(values: dict[str, dict[str, float | None]], top: int
+                      ) -> list[dict[str, Any]]:
+    """The nodes whose contacts are least tied to each other, lowest constraint first."""
+    rows = [{"id": n, **v} for n, v in values.items() if v["constraint"] is not None]
+    rows.sort(key=lambda row: (row["constraint"], row["id"]))
+    return rows[:top]
+
+
+# ─── Gould-Fernandez roles ────────────────────────────────────────────────────
+
+ROLES_DIRECTED = ("coordinator", "itinerant", "representative", "gatekeeper", "liaison")
+#: Without direction, carrying a group's ties out and controlling what enters it are one path read
+#: both ways, so the two roles are one.
+ROLES_UNDIRECTED = ("coordinator", "itinerant", "representative_or_gatekeeper", "liaison")
+
+
+def _role(ga: str, gv: str, gc: str, directed: bool) -> str:
+    if ga == gv == gc:
+        return "coordinator"
+    if ga == gc:
+        return "itinerant"
+    if ga == gv:
+        return "representative" if directed else "representative_or_gatekeeper"
+    if gv == gc:
+        return "gatekeeper" if directed else "representative_or_gatekeeper"
+    return "liaison"
+
+
+def _group(value: Any) -> str | None:
+    text = None if value is None else str(value).strip()
+    return text or None
+
+
+def roles(g: nx.Graph, groups: dict[str, Any]) -> dict[str, Any]:
+    """Each node's count of open two-step paths a -> v -> c in each role.
+
+    A path is open when a and c are different nodes and not tied (a -> c, when directed).
+    Undirected, each pair {a, c} counts once per broker. A path with no group at a, v or c is
+    left out and counted. Nodes with no group have no row.
+    """
+    group = {n: _group(groups.get(n)) for n in g}
+    if not any(group.values()):
+        raise BrokerageError("No node has a value in the column. Check the column name with "
+                             "gephi_get_columns.")
+    directed = g.is_directed()
+    names = ROLES_DIRECTED if directed else ROLES_UNDIRECTED
+    counts = {n: dict.fromkeys(names, 0) for n in g if group[n]}
+    left_out = 0
+    for v in g:
+        if directed:
+            sources, targets = list(g.predecessors(v)), list(g.successors(v))
+        else:
+            sources = targets = list(g.neighbors(v))
+        for a in sources:
+            for c in targets:
+                if a == c or (not directed and a > c) or g.has_edge(a, c):
+                    continue
+                ga, gv, gc = group[a], group[v], group[c]
+                if ga is None or gv is None or gc is None:
+                    left_out += 1
+                    continue
+                counts[v][_role(ga, gv, gc, directed)] += 1
+    for row in counts.values():
+        row["total"] = sum(row.values())
+    return {"counts": counts, "roles": list(names), "left_out": left_out}
+
+
+def top_per_role(counts: dict[str, dict[str, int]], names: list[str], top: int
+                 ) -> dict[str, list[dict[str, Any]]]:
+    """For each role and for the total, the nodes with the most paths, highest first; nodes
+    with none in a role are not listed for it."""
+    out = {}
+    for role in [*names, "total"]:
+        rows = sorted(((n, row[role]) for n, row in counts.items() if row[role] > 0),
+                      key=lambda item: (-item[1], item[0]))
+        out[role] = [{"id": n, "count": c} for n, c in rows[:top]]
+    return out

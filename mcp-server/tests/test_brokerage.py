@@ -1,0 +1,238 @@
+"""Structural holes and Gould-Fernandez brokerage roles.
+
+Spec: specs/brokerage
+
+networkx is the reference for constraint and effective size. Roles are checked against hand
+counts on small graphs and against a brute-force count over every ordered triple.
+"""
+
+import random
+
+import networkx as nx
+import pytest
+
+import brokerage
+
+
+def edges(pairs, directed=False, weights=None):
+    return [{"source": s, "target": t, "directed": directed,
+             "weight": 1.0 if weights is None else weights[i]}
+            for i, (s, t) in enumerate(pairs)]
+
+
+def build(pairs, nodes=None, directed=False, weights=None):
+    ids = nodes or sorted({n for p in pairs for n in p})
+    g, _ = brokerage.build_graph(ids, edges(pairs, directed, weights), directed)
+    return g
+
+
+def random_pairs(n, m, seed, directed=False):
+    rnd = random.Random(seed)
+    pairs = set()
+    while len(pairs) < m:
+        s, t = f"n{rnd.randrange(n)}", f"n{rnd.randrange(n)}"
+        if s != t and (directed or (t, s) not in pairs):
+            pairs.add((s, t))
+    return sorted(pairs)
+
+
+def reference(pairs, directed, weights=None):
+    g = nx.DiGraph() if directed else nx.Graph()
+    for i, (s, t) in enumerate(pairs):
+        g.add_edge(s, t, weight=1.0 if weights is None else weights[i])
+    return g
+
+
+# ─── R1: structural holes ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_r1_1_constraint_matches_networkx(directed):
+    pairs = random_pairs(40, 120, seed=1, directed=directed)
+    holes = brokerage.holes(build(pairs, directed=directed), weighted=False)
+    expected = nx.constraint(reference(pairs, directed))
+    for node, value in expected.items():
+        assert holes[node]["constraint"] == pytest.approx(value, abs=1e-9)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_r1_2_effective_size_matches_networkx(directed):
+    pairs = random_pairs(40, 120, seed=2, directed=directed)
+    holes = brokerage.holes(build(pairs, directed=directed), weighted=False)
+    expected = nx.effective_size(reference(pairs, directed))
+    for node, value in expected.items():
+        assert holes[node]["effective_size"] == pytest.approx(value, abs=1e-9)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_r1_3_weighted_measures_match_networkx_with_weights(directed):
+    pairs = random_pairs(30, 90, seed=3, directed=directed)
+    rnd = random.Random(4)
+    weights = [rnd.choice([1.0, 2.0, 5.0]) for _ in pairs]
+    holes = brokerage.holes(build(pairs, directed=directed, weights=weights), weighted=True)
+    ref = reference(pairs, directed, weights)
+    constraint = nx.constraint(ref, weight="weight")
+    size = nx.effective_size(ref, weight="weight")
+    for node in ref:
+        assert holes[node]["constraint"] == pytest.approx(constraint[node], abs=1e-9)
+        assert holes[node]["effective_size"] == pytest.approx(size[node], abs=1e-9)
+
+
+def test_r1_3_unweighted_ignores_the_weights():
+    pairs = [("a", "b"), ("b", "c"), ("a", "c"), ("c", "d")]
+    plain = brokerage.holes(build(pairs), weighted=False)
+    heavy = brokerage.holes(build(pairs, weights=[9.0, 1.0, 1.0, 3.0]), weighted=False)
+    assert plain == heavy
+
+
+def test_r1_3_repeated_ties_merge_and_their_weights_add():
+    raw = edges([("a", "b"), ("b", "a"), ("b", "c"), ("c", "c")], weights=[1.0, 2.0, 4.0, 1.0])
+    g, set_aside = brokerage.build_graph(["a", "b", "c"], raw, False)
+    assert set_aside == {"self_loops": 1, "repeated_ties": 1}
+    assert g["a"]["b"]["weight"] == 3.0 and g["b"]["c"]["weight"] == 4.0
+    assert g.number_of_edges() == 2
+
+
+def test_directed_ties_each_way_are_two_ties():
+    g, set_aside = brokerage.build_graph(["a", "b"], edges([("a", "b"), ("b", "a")], True), True)
+    assert g.number_of_edges() == 2 and set_aside == {"self_loops": 0, "repeated_ties": 0}
+
+
+def test_r1_4_a_node_with_no_ties_has_undefined_measures_not_zero():
+    holes = brokerage.holes(build([("a", "b"), ("b", "c")], nodes=["a", "b", "c", "z"]),
+                            weighted=False)
+    assert holes["z"] == {"constraint": None, "effective_size": None}
+    assert holes["b"]["constraint"] is not None
+
+
+def test_r1_5_lowest_constraint_comes_first_up_to_top():
+    pairs = random_pairs(40, 100, seed=5)
+    holes = brokerage.holes(build(pairs, nodes=[f"n{i}" for i in range(41)]), weighted=False)
+    listed = brokerage.lowest_constraint(holes, top=5)
+    assert len(listed) == 5
+    values = [row["constraint"] for row in listed]
+    assert values == sorted(values)
+    defined = sorted(v["constraint"] for v in holes.values() if v["constraint"] is not None)
+    assert values == defined[:5]
+    assert all(row["id"] != "n40" for row in brokerage.lowest_constraint(holes, top=100))
+    assert brokerage.TOP == 10
+    assert set(listed[0]) == {"id", "constraint", "effective_size"}
+
+
+# ─── R2: brokerage roles ──────────────────────────────────────────────────────
+
+HAND = [("a1", "a2"), ("a2", "a3"), ("a1", "b1"), ("b1", "a3"), ("a2", "b2"), ("b2", "c1"),
+        ("c1", "b1"), ("c1", "a2")]
+HAND_GROUPS = {"a1": "A", "a2": "A", "a3": "A", "b1": "B", "b2": "B", "c1": "C"}
+
+
+def zero(roles):
+    return dict.fromkeys(roles, 0)
+
+
+def brute_force(g, groups):
+    """Every ordered triple (a, v, c) of distinct nodes with a -> v -> c and no a -> c."""
+    directed = g.is_directed()
+    roles = brokerage.ROLES_DIRECTED if directed else brokerage.ROLES_UNDIRECTED
+    counts = {n: zero(roles) for n in g if groups.get(n) not in (None, "")}
+    for v in g:
+        for a in g:
+            for c in g:
+                if len({a, v, c}) < 3 or not (g.has_edge(a, v) and g.has_edge(v, c)):
+                    continue
+                if g.has_edge(a, c) or (not directed and a > c):
+                    continue
+                ga, gv, gc = groups.get(a), groups.get(v), groups.get(c)
+                if "" in (ga, gv, gc) or None in (ga, gv, gc):
+                    continue
+                if ga == gv == gc:
+                    role = "coordinator"
+                elif ga == gc:
+                    role = "itinerant"
+                elif ga == gv:
+                    role = "representative" if directed else "representative_or_gatekeeper"
+                elif gv == gc:
+                    role = "gatekeeper" if directed else "representative_or_gatekeeper"
+                else:
+                    role = "liaison"
+                counts[v][role] += 1
+    for row in counts.values():
+        row["total"] = sum(row.values())
+    return counts
+
+
+def test_r2_1_hand_counted_roles_on_three_groups():
+    out = brokerage.roles(build(HAND, directed=True), HAND_GROUPS)
+    assert out["roles"] == list(brokerage.ROLES_DIRECTED)
+    assert out["counts"]["a2"] == {"coordinator": 1, "itinerant": 0, "representative": 1,
+                                   "gatekeeper": 1, "liaison": 1, "total": 4}
+    assert out["counts"]["b1"] == {**zero(brokerage.ROLES_DIRECTED), "itinerant": 1,
+                                   "liaison": 1, "total": 2}
+    assert out["counts"]["b2"] == {**zero(brokerage.ROLES_DIRECTED), "liaison": 1, "total": 1}
+    assert out["counts"]["c1"] == {**zero(brokerage.ROLES_DIRECTED), "itinerant": 1,
+                                   "liaison": 1, "total": 2}
+    assert out["counts"]["a1"]["total"] == 0 and out["counts"]["a3"]["total"] == 0
+    assert out["left_out"] == 0
+
+
+def test_r2_2_a_closed_path_and_a_path_back_to_its_start_are_not_counted():
+    closed = brokerage.roles(build([("a", "b"), ("b", "c"), ("a", "c")], directed=True),
+                             dict.fromkeys("abc", "X"))
+    assert closed["counts"]["b"]["total"] == 0
+    back = brokerage.roles(build([("a", "b"), ("b", "a")], directed=True), {"a": "X", "b": "X"})
+    assert back["counts"]["a"]["total"] == 0 and back["counts"]["b"]["total"] == 0
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("seed", [6, 7, 8])
+def test_r2_2_counts_equal_a_brute_force_over_every_triple(directed, seed):
+    rnd = random.Random(seed)
+    g = build(random_pairs(25, 70, seed=seed, directed=directed), directed=directed,
+              nodes=[f"n{i}" for i in range(25)])
+    groups = {n: rnd.choice(["P", "Q", "R", ""]) for n in g}
+    assert brokerage.roles(g, groups)["counts"] == brute_force(g, groups)
+
+
+def test_r2_3_undirected_counts_each_pair_once_and_merges_two_roles():
+    out = brokerage.roles(build([("x", "y"), ("y", "z")]), {"x": "X", "y": "X", "z": "Y"})
+    assert out["roles"] == list(brokerage.ROLES_UNDIRECTED)
+    assert out["counts"]["y"] == {"coordinator": 0, "itinerant": 0,
+                                  "representative_or_gatekeeper": 1, "liaison": 0, "total": 1}
+
+
+def test_r2_4_paths_through_a_node_with_no_group_are_left_out_and_counted():
+    groups = {**HAND_GROUPS, "b2": None}
+    out = brokerage.roles(build(HAND, directed=True), groups)
+    # Through b2: a2 -> b2 -> c1. Ending at b2: a1 -> a2 -> b2, c1 -> a2 -> b2.
+    # Starting at b2: b2 -> c1 -> b1, b2 -> c1 -> a2.
+    assert out["left_out"] == 5
+    assert "b2" not in out["counts"]
+    assert out["counts"]["a2"]["total"] == 2
+
+
+def test_r2_4_a_column_no_node_holds_is_refused():
+    with pytest.raises(brokerage.BrokerageError) as refused:
+        brokerage.roles(build(HAND, directed=True), {})
+    assert str(refused.value) == ("No node has a value in the column. Check the column name with "
+                                  "gephi_get_columns.")
+
+
+def test_r2_5_the_top_nodes_per_role_come_highest_first():
+    out = brokerage.roles(build(HAND, directed=True), HAND_GROUPS)
+    top = brokerage.top_per_role(out["counts"], out["roles"], top=2)
+    assert list(top) == [*brokerage.ROLES_DIRECTED, "total"]
+    assert top["liaison"] == [{"id": "a2", "count": 1}, {"id": "b1", "count": 1}]
+    assert top["total"] == [{"id": "a2", "count": 4}, {"id": "b1", "count": 2}]
+    assert top["coordinator"] == [{"id": "a2", "count": 1}]
+
+
+def test_r2_6_2000_nodes_and_10000_edges_are_counted_within_30_seconds():
+    import time
+
+    g = build(random_pairs(2000, 10_000, seed=9, directed=True), directed=True)
+    rnd = random.Random(10)
+    groups = {n: rnd.choice("ABCDE") for n in g}
+    start = time.perf_counter()
+    brokerage.holes(g, weighted=False)
+    brokerage.roles(g, groups)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 30, f"took {elapsed:.1f} s"

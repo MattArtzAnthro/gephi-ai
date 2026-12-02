@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 0
-- **Remaining**: 5
-- **Progress**: 0%
+- **Completed**: 2
+- **Remaining**: 3
+- **Progress**: 40%
 
 ---
 
@@ -18,12 +18,12 @@ _Completed tasks are ticked in place below._
 
 ### Phase 1: The measures
 
-- [ ] 1. `brokerage.build_graph`, `brokerage.holes` and `brokerage.lowest_constraint`
+- [x] 1. `brokerage.build_graph`, `brokerage.holes` and `brokerage.lowest_constraint`
   - Test first: tests/test_brokerage.py::test_r1_1_constraint_matches_networkx (fails: no module yet)
   - One tie per pair with weights summed, networkx's constraint and effective size, None for isolates
   - Requirements: [R1.1], [R1.2], [R1.3], [R1.4], [R1.5]
 
-- [ ] 2. `brokerage.roles` and `brokerage.top_per_role`
+- [x] 2. `brokerage.roles` and `brokerage.top_per_role`
   - Test first: tests/test_brokerage.py::test_r2_1_hand_counted_roles_on_three_groups (fails: no function yet)
   - Open two-step paths from neighbour pairs, five roles directed and four undirected, left-out count
   - Requirements: [R2.1], [R2.2], [R2.3], [R2.4], [R2.5], [R2.6]
