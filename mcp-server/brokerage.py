@@ -92,7 +92,8 @@ def _group(value: Any) -> str | None:
     return text or None
 
 
-def roles(g: nx.Graph, groups: dict[str, Any]) -> dict[str, Any]:
+def roles(g: nx.Graph, groups: dict[str, Any], *, column: str = "the column"
+          ) -> dict[str, Any]:
     """Each node's count of open two-step paths a -> v -> c in each role.
 
     A path is open when a and c are different nodes and not tied (a -> c, when directed).
@@ -101,7 +102,7 @@ def roles(g: nx.Graph, groups: dict[str, Any]) -> dict[str, Any]:
     """
     group = {n: _group(groups.get(n)) for n in g}
     if not any(group.values()):
-        raise BrokerageError("No node has a value in the column. Check the column name with "
+        raise BrokerageError(f"No node has a value in {column}. Check the column name with "
                              "gephi_get_columns.")
     directed = g.is_directed()
     names = ROLES_DIRECTED if directed else ROLES_UNDIRECTED

@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 2
-- **Remaining**: 3
-- **Progress**: 40%
+- **Completed**: 3
+- **Remaining**: 2
+- **Progress**: 60%
 
 ---
 
@@ -30,7 +30,7 @@ _Completed tasks are ticked in place below._
 
 ### Phase 2: The tool
 
-- [ ] 3. `gephi_brokerage`
+- [x] 3. `gephi_brokerage`
   - Test first: tests/test_brokerage_tool.py::test_r3_2_without_write_columns_only_get_requests_reach_gephi (fails: no tool yet)
   - Whole-graph read, edge limit, optional column write with the overwrite guard, ledger entry
   - Requirements: [R3.1], [R3.2], [R3.3], [R3.4], [R4.5]

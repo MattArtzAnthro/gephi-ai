@@ -17,7 +17,7 @@ metadata:
 
 *Skill version 1.24.0. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
 
-You have access to 125 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; Claude Code shows them as `mcp__plugin_gephi-network-analysis_gephi-ai__gephi_*` from the plugin, or `mcp__gephi-ai__gephi_*` when the server is registered by hand) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
+You have access to 126 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; Claude Code shows them as `mcp__plugin_gephi-network-analysis_gephi-ai__gephi_*` from the plugin, or `mcp__gephi-ai__gephi_*` when the server is registered by hand) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
 
 Write for someone who has never used network software. The first time you use a technical term with the person, gloss it in a few words.
 

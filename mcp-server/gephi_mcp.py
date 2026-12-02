@@ -40,6 +40,7 @@ from mcp.server import CacheHint, MCPServer
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
+import brokerage
 import chance
 import gephi_mcp_viewer
 import text_network
@@ -5017,6 +5018,154 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
                   shares={k: v["share"] for k, v in result["chance"].items()})
     return fmt(result)
 
+
+#: Edges gephi_brokerage reads. Constraint and the role counts grow with each node's degree
+#: squared, so past this a hub-heavy graph can take minutes.
+BROKERAGE_MAX_EDGES = 100_000
+
+_TOO_BIG_TO_MEASURE = ("The graph has {total} edges; this measure handles up to {limit}. "
+                       "Measure a component or an ego network in its own workspace.")
+
+
+def _brokerage_columns(roles: list[str] | None) -> list[tuple[str, str]]:
+    """The columns written, with their Gephi types: the two hole measures, then one per role."""
+    columns = [("constraint", "double"), ("effective_size", "double")]
+    if roles is not None:
+        columns += [(f"broker_{r}", "integer") for r in [*roles, "total"]]
+    return columns
+
+
+async def _existing_node_columns(names: list[str]) -> list[str] | dict[str, Any]:
+    """Which of `names` the node table already holds, matched by id or title without case, as
+    the plugin matches them; or the failed listing."""
+    listing = await gephi.request("GET", "/graph/columns", params={"target": "node"})
+    if not listing.get("success", True):
+        return listing
+    held = {str(c.get(k, "")).strip().lower() for c in listing.get("columns") or []
+            for k in ("id", "title")}
+    return [n for n in names if n.lower() in held]
+
+
+async def _write_brokerage_columns(result: dict[str, Any], columns: list[tuple[str, str]]
+                                   ) -> dict[str, Any] | None:
+    """Make the columns with number types, then send every node's values in one batch. An
+    undefined value is sent empty, so an overwritten column keeps no stale value. Returns the
+    failure, or None."""
+    for name, kind in columns:
+        made = await gephi.request("POST", "/graph/columns/add",
+                                   json_data={"name": name, "type": kind, "target": "node"})
+        if not made.get("success", True) and "already exists" not in str(made.get("error")):
+            return made
+    roles = result.get("roles") or {}
+    updates = []
+    for node, holes in result["holes"].items():
+        attributes: dict[str, Any] = dict(holes)
+        for name, _ in columns[2:]:
+            attributes[name] = (roles.get(node) or {}).get(name.removeprefix("broker_"))
+        updates.append({"id": node, "attributes": attributes})
+    written = await gephi.request("POST", "/graph/nodes/attributes",
+                                  json_data={"updates": updates})
+    return None if written.get("success", False) else written
+
+
+@_tool(name="gephi_brokerage")
+async def gephi_brokerage(group_column: str | None = None, weighted: bool = False,
+                          top: int = brokerage.TOP, write_columns: bool = False,
+                          overwrite: bool = False) -> str:
+    """Who brokers? Burt's structural holes for every node and, given groups, Gould-Fernandez roles.
+
+    Betweenness counts shortest paths through a node; it does not say whether the node's
+    contacts are otherwise unconnected, or which groups it joins. This measures both:
+      - constraint (low = the node's contacts are not tied to each other, so it spans holes) and
+        effective size (contacts minus their redundancy), from networkx, for every node; a node
+        with no ties has neither (null, never 0).
+      - with group_column, each node's count of open two-step paths a -> v -> c (a and c not
+        tied) in each role: coordinator (all three in one group), itinerant (a and c share a
+        group v is outside), representative (v carries its group's ties out), gatekeeper (v
+        lets ties into its group), liaison (three groups). Undirected graphs merge representative
+        and gatekeeper into representative_or_gatekeeper and count each pair {a, c} once. Paths
+        through a node with no group are left out and counted.
+
+    group_column: a node column of groups, by id or title.
+    weighted: use edge weights as tie strength. Repeated ties merge with their weights added;
+      self-loops are set aside. Both are counted in set_aside.
+    top: rows in lowest_constraint and in each top_per_role list (1 to 1,000).
+    write_columns: write constraint, effective_size and, with groups, broker_<role> and
+      broker_total node columns to Gephi, for sizing or colouring the map. Without it the tool
+      only reads. An existing column of the same name is refused unless overwrite=true.
+
+    Reads the whole graph (filters are ignored); refuses past 100,000 edges.
+
+    Returns {success, graph, weighted, holes, lowest_constraint, roles?, top_per_role?,
+    role_names?, group_column?, left_out_paths?, set_aside, columns_written, notes}. The run is
+    recorded in gephi_session_receipt.
+    """
+    if not 1 <= top <= 1000:
+        return fmt({"success": False, "error": "top must be between 1 and 1,000."})
+    columns = _brokerage_columns(None)
+    read = await _read_whole_graph(group_column or "label", BROKERAGE_MAX_EDGES,
+                                   _TOO_BIG_TO_MEASURE)
+    if not read.get("success"):
+        return fmt(read)
+    graph, set_aside = brokerage.build_graph([n["id"] for n in read["nodes"]], read["edges"],
+                                             read["directed"])
+    groups = ({str(n["id"]): _column_value(n, group_column) for n in read["nodes"]}
+              if group_column else None)
+
+    def measure() -> dict[str, Any]:
+        out: dict[str, Any] = {"holes": brokerage.holes(graph, weighted=weighted)}
+        if groups is not None:
+            out.update(brokerage.roles(graph, groups, column=f"column {group_column}"))
+        return out
+
+    try:
+        measured = await asyncio.to_thread(measure)
+    except brokerage.BrokerageError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    label = {str(n["id"]): n.get("label") for n in read["nodes"]}
+    result: dict[str, Any] = {
+        "success": True,
+        "graph": {"nodes": graph.number_of_nodes(), "ties": graph.number_of_edges(),
+                  "directed": read["directed"]},
+        "weighted": weighted, "holes": measured["holes"],
+        "lowest_constraint": [{"id": r["id"], "label": label.get(r["id"]),
+                               "constraint": r["constraint"],
+                               "effective_size": r["effective_size"]}
+                              for r in brokerage.lowest_constraint(measured["holes"], top)],
+    }
+    if groups is not None:
+        tops = brokerage.top_per_role(measured["counts"], measured["roles"], top)
+        columns = _brokerage_columns(measured["roles"])
+        result.update({
+            "group_column": group_column, "role_names": measured["roles"],
+            "roles": measured["counts"], "left_out_paths": measured["left_out"],
+            "top_per_role": {role: [{"id": r["id"], "label": label.get(r["id"]),
+                                     "count": r["count"]} for r in rows]
+                             for role, rows in tops.items()},
+        })
+    result["set_aside"] = set_aside
+    result["notes"] = _chance_notes(read, set_aside)
+    result["columns_written"] = []
+    if write_columns:
+        names = [name for name, _ in columns]
+        held = await _existing_node_columns(names)
+        if isinstance(held, dict):
+            return fmt(held)
+        if held and not overwrite:
+            listed = ", ".join(held)
+            error = (f"Columns {listed} already exist. Pass overwrite=true to replace them, "
+                     if len(held) > 1 else
+                     f"Column {listed} already exists. Pass overwrite=true to replace it, ")
+            return fmt({"success": False, "error": error + "or leave write_columns off."})
+        failed = await _write_brokerage_columns(result, columns)
+        if failed is not None:
+            return fmt(failed)
+        result["columns_written"] = names
+    measures = ["structural_holes"] + (["brokerage_roles"] if groups is not None else [])
+    LEDGER.record("brokerage", measures=measures,
+                  group_column=group_column, weighted=weighted,
+                  columns_written=result["columns_written"])
+    return fmt(result)
 
 @_tool(name="gephi_compare_nodes")
 async def gephi_compare_nodes(id_a: str, id_b: str, metric: str) -> str:
