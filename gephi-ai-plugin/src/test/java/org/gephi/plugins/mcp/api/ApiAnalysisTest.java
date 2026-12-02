@@ -786,6 +786,24 @@ class ApiAnalysisTest extends ApiTestBase {
     }
 
     @Test
+    void regexColumnUnderANameAlreadyTakenIsRefusedAndTheColumnIsKept() throws Exception {
+        ok(post("/datalab/regex-column", "{'column': 'label', 'new_column': 'named', 'regex': 'Ada.*'}"));
+        final int columns = model().getNodeTable().countColumns();
+
+        String error = refused(post("/datalab/regex-column",
+            "{'column': 'label', 'new_column': 'named', 'regex': 'b'}"));
+        String existing = refused(post("/datalab/regex-column",
+            "{'column': 'label', 'new_column': 'group', 'regex': 'b'}"));
+
+        assertEquals("A column named named already exists", error);
+        assertEquals("A column named group already exists", existing);
+        assertEquals(columns, model().getNodeTable().countColumns());
+        assertEquals(Boolean.TRUE, value("a", "named"), "the first column's values were replaced");
+        assertEquals(Boolean.FALSE, value("b", "named"));
+        assertEquals("x", value("a", "group"));
+    }
+
+    @Test
     void regexColumnThatMatchesNothingWarnsThatTheWholeValueMustMatch() throws Exception {
         JsonObject r = ok(post("/datalab/regex-column",
             "{'column': 'label', 'new_column': 'named', 'regex': 'Fenn'}"));

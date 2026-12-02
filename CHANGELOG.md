@@ -81,6 +81,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   String" when an id in the list was a JSON number such as `7`, though the tools that take one
   node read the same id. Removing edges in one request counted such an edge as not found. A
   numeric label in `gephi_add_nodes` failed the same way. (Gephi plugin)
+- **`gephi_create_regex_column` refuses a name that is taken.** Asked for a column whose name
+  already existed, it answered "Created boolean match column" although Gephi had created
+  nothing, so the next step read the old column as if it held the matches. (Gephi plugin)
 
 ### Changed
 

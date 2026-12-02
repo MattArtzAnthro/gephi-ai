@@ -7521,30 +7521,36 @@ public class GephiControlService {
         if (col == null) {
             return error("Column not found: " + columnId);
         }
+        // Gephi creates nothing and returns null when the name is taken, which used to be
+        // reported as a column created.
+        if (findColumn(table, newColumnTitle) != null) {
+            return error("A column named " + newColumnTitle + " already exists");
+        }
         try {
             java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(regex);
             Column created = acc.createBooleanMatchesColumn(table, col, newColumnTitle, pattern);
+            if (created == null) {
+                return error("Gephi did not create the column " + newColumnTitle);
+            }
             JsonObject r = success("Created boolean match column: " + newColumnTitle);
-            r.addProperty("column", created != null ? created.getId() : newColumnTitle);
-            if (created != null) {
-                // Gephi tests the whole value (Matcher.matches), so "^Dept-" marks nothing where
-                // "Dept-.*" marks every label starting "Dept-". The count makes an all-false
-                // column visible instead of looking like success.
-                int matched = 0;
-                org.gephi.graph.api.Element[] rows = table.isNodeTable()
-                    ? gm.getGraph().getNodes().toArray() : gm.getGraph().getEdges().toArray();
-                for (org.gephi.graph.api.Element row : rows) {
-                    if (Boolean.TRUE.equals(row.getAttribute(created))) {
-                        matched++;
-                    }
+            r.addProperty("column", created.getId());
+            // Gephi tests the whole value (Matcher.matches), so "^Dept-" marks nothing where
+            // "Dept-.*" marks every label starting "Dept-". The count makes an all-false
+            // column visible instead of looking like success.
+            int matched = 0;
+            org.gephi.graph.api.Element[] rows = table.isNodeTable()
+                ? gm.getGraph().getNodes().toArray() : gm.getGraph().getEdges().toArray();
+            for (org.gephi.graph.api.Element row : rows) {
+                if (Boolean.TRUE.equals(row.getAttribute(created))) {
+                    matched++;
                 }
-                r.addProperty("matched", matched);
-                r.addProperty("rows", rows.length);
-                if (matched == 0 && rows.length > 0) {
-                    r.addProperty("warning", "No value matched. The pattern must match the whole value:"
-                        + " use \"Dept-.*\" for values starting \"Dept-\", or \".*word.*\" for values"
-                        + " containing it.");
-                }
+            }
+            r.addProperty("matched", matched);
+            r.addProperty("rows", rows.length);
+            if (matched == 0 && rows.length > 0) {
+                r.addProperty("warning", "No value matched. The pattern must match the whole value:"
+                    + " use \"Dept-.*\" for values starting \"Dept-\", or \".*word.*\" for values"
+                    + " containing it.");
             }
             return r;
         } catch (java.util.regex.PatternSyntaxException e) {
