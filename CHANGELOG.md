@@ -116,6 +116,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   release, so the health check said an update was waiting. It now says nothing about versions it
   cannot compare. The modularity guard still treats a Gephi whose version it cannot read as one
   without the convergence fix.
+- `gephi_export_figure` places its detail crops correctly when nodes are large for the layout.
+  The step that maps node positions onto the exported image approached its answer in four passes
+  and stopped wherever it was. Once the largest node was about 40% as wide as the layout (a
+  handful of nodes sized by a ranking is enough) the result was off by tens of pixels, and from
+  about 100% the passes moved further away each time and put node centres outside the image, so
+  the detail page was dropped or cut around the wrong area. The position is now solved directly.
+  An image too narrow to hold the largest node yields no detail page instead of a misplaced one.
 - The unit tests no longer contact GitHub. `gephi_health_check` looks up the latest published
   versions, and a test that called it without standing in for that lookup made a real request to
   raw.githubusercontent.com. Every test now starts with the lookup switched off, and any name

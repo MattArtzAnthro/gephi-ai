@@ -143,7 +143,8 @@ def position_transform(nodes: Sequence[dict], box: tuple[int, int, int, int]
     area of the image. That holds whatever margin or aspect the exporter chose,
     so it does not go stale when the exporter changes.
 
-    Returns None when the positions have no extent to fit.
+    Returns None when the positions have no extent to fit, or the box is too
+    small to hold the widest node.
     """
     finite = [n for n in nodes
               if math.isfinite(n.get("x", math.nan)) and math.isfinite(n.get("y", math.nan))]
@@ -160,23 +161,17 @@ def position_transform(nodes: Sequence[dict], box: tuple[int, int, int, int]
     # The drawn area runs half a node past the outermost centre on every side,
     # so fitting the centres to the full content box over-scales by that radius.
     # The radius in pixels depends on the scale and the scale depends on the
-    # radius, so solve it by iterating; it settles in two or three passes.
+    # radius: inset = widest / 2 * mean(scale), scale = (side - 2 * inset) / span.
+    # That is linear in the inset, so it is solved outright. Stepping towards it
+    # overshoots further each pass once a node is about as wide as the layout.
     widest = max((float(n.get("size") or 0.0) for n in finite), default=0.0)
-    inset = 0.0
-    scale_x = scale_y = 0.0
-    for _ in range(4):
-        usable_w = (right - left) - 2 * inset
-        usable_h = (bottom - top) - 2 * inset
-        if usable_w <= 0 or usable_h <= 0:
-            break
-        scale_x, scale_y = usable_w / span_x, usable_h / span_y
-        radius = widest / 2.0 * (scale_x + scale_y) / 2.0
-        if abs(radius - inset) < 0.5:
-            inset = radius
-            break
-        inset = radius
-    if scale_x <= 0 or scale_y <= 0:
+    width, height = right - left, bottom - top
+    pull = widest / 2.0 * (1.0 / span_x + 1.0 / span_y)
+    inset = widest / 4.0 * (width / span_x + height / span_y) / (1.0 + pull)
+    usable_w, usable_h = width - 2 * inset, height - 2 * inset
+    if usable_w <= 0 or usable_h <= 0:
         return None
+    scale_x, scale_y = usable_w / span_x, usable_h / span_y
 
     origin_x, origin_y = left + inset, top + inset
 

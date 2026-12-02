@@ -222,3 +222,67 @@ def test_a_colour_that_is_not_hex_draws_grey():
 
     assert figure._rgb("red") == (153, 153, 153) and figure._rgb("#zz0000") == (153, 153, 153)
     assert figure._rgb("#0a0b0c") == (10, 11, 12)
+
+
+# ── large nodes on a small layout: the inset has to be solved, not approached ──
+
+def _square(span, size):
+    return [{"x": x, "y": y, "size": size, "attributes": {}}
+            for x in (0.0, span) for y in (0.0, span)]
+
+
+def _true_centres(nodes, size=(800, 800), margin=40):
+    """Where _map_image drew each node's centre."""
+    xs, ys = [n["x"] for n in nodes], [n["y"] for n in nodes]
+    w, h = size[0] - 2 * margin, size[1] - 2 * margin
+    return [(margin + (n["x"] - min(xs)) / (max(xs) - min(xs)) * w,
+             margin + (max(ys) - n["y"]) / (max(ys) - min(ys)) * h) for n in nodes]
+
+
+@pytest.mark.parametrize("node_size_over_span", [0.01, 0.1, 0.4, 0.7, 0.95, 1.0, 1.2, 2.0, 5.0])
+def test_node_centres_are_recovered_however_large_the_nodes_are_drawn(node_size_over_span):
+    # Nodes as wide as the layout itself happen on small graphs (a handful of nodes sized by a
+    # ranking). The transform used to step towards the inset four times and stop wherever it
+    # was; from a ratio near 1 the steps overshoot further each time, and centres were mapped
+    # outside the image.
+    span = 10.0
+    nodes = _square(span, span * node_size_over_span)
+    # Leave room for the discs: radius in pixels is size / 2 * scale.
+    margin = int(400 * node_size_over_span / (1 + node_size_over_span)) + 20
+    img = _map_image(nodes, margin=margin)
+    box = figure.content_box(img)
+
+    to_pixel = figure.position_transform(nodes, box)
+
+    assert to_pixel is not None
+    for node, (cx, cy) in zip(nodes, _true_centres(nodes, margin=margin), strict=True):
+        px, py = to_pixel(node["x"], node["y"])
+        assert abs(px - cx) <= 2 and abs(py - cy) <= 2, (
+            f"centre drawn at ({cx:.0f}, {cy:.0f}) mapped to ({px:.0f}, {py:.0f})")
+        assert box[0] <= px <= box[2] and box[1] <= py <= box[3], "a centre left the drawn area"
+    assert figure.transform_hit_rate(img, nodes, to_pixel) == 1.0
+
+
+def test_the_drawn_area_runs_exactly_half_the_widest_node_past_the_outer_centres():
+    # The stated model, checked directly: outermost centre minus the widest node's radius in
+    # pixels is the edge of the content box, on every side.
+    nodes = [{"x": 0.0, "y": 0.0, "size": 30.0}, {"x": 40.0, "y": 25.0, "size": 8.0}]
+    left, top, right, bottom = box = (100, 50, 700, 450)
+
+    to_pixel = figure.position_transform(nodes, box)
+
+    x0, y0 = to_pixel(0.0, 0.0)      # left, bottom
+    x1, y1 = to_pixel(40.0, 25.0)    # right, top
+    scale_x, scale_y = (x1 - x0) / 40.0, (y0 - y1) / 25.0
+    radius = 30.0 / 2 * (scale_x + scale_y) / 2
+    assert x0 - radius == pytest.approx(left, abs=0.5)
+    assert x1 + radius == pytest.approx(right, abs=0.5)
+    assert y1 - radius == pytest.approx(top, abs=0.5)
+    assert y0 + radius == pytest.approx(bottom, abs=0.5)
+
+
+def test_a_box_too_narrow_to_hold_the_widest_node_yields_no_transform():
+    # A tall thin box cannot hold a disc whose radius the tall side sets; saying so beats
+    # returning a transform that maps centres outside the box.
+    nodes = [{"x": 0.0, "y": 0.0, "size": 50.0}, {"x": 1000.0, "y": 1.0, "size": 50.0}]
+    assert figure.position_transform(nodes, (0, 0, 20, 4000)) is None
