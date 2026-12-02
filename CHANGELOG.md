@@ -89,6 +89,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
     toward its neighbouring communities between visits when the weights are whole numbers, and
     each rewired graph is measured from its list of ties without building a graph for it. A seed
     gives the same rewirings, communities and chance values as before.
+  - `gephi_edge_sensitivity`: a `same_group` claim on 2,000 nodes and 10,000 ties under nine edge
+    definitions takes 5.0 s where it took 9.5 s (47% less), using the same Louvain as
+    `gephi_compare_to_random`, which finds networkx's groups for each seed. A degree or weighted
+    degree claim on 20,000 nodes and 100,000 ties takes 2.3 s where it took 4.0 s (42% less): the
+    graph of merged ties is built only for a claim that reads it.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 import numbers
+import random
 from collections import Counter
 from collections.abc import Callable
 from functools import cached_property
@@ -41,6 +42,7 @@ from typing import Any
 import networkx as nx
 
 import brokerage
+import chance
 
 METRICS = ("degree", "weighted_degree", "betweenness", "effective_size", "constraint",
            "brokerage")
@@ -310,16 +312,6 @@ def _definitions(edges: list[Edge], *, drop_weight_below: list[float] | None,
 
 # ── Measurement ──────────────────────────────────────────────────────────────
 
-def _graphs(node_ids: list[str], edges: list[Edge], keep: frozenset[int], directed: bool
-            ) -> tuple[nx.MultiGraph, nx.Graph]:
-    multi = nx.MultiDiGraph() if directed else nx.MultiGraph()
-    multi.add_nodes_from(node_ids)
-    for i in sorted(keep):
-        e = edges[i]
-        multi.add_edge(str(e["source"]), str(e["target"]), weight=float(e.get("weight", 1.0)))
-    return multi, _collapse(multi, nx.DiGraph() if directed else nx.Graph())
-
-
 class _Graphs:
     """The graphs one edge definition is measured on, each built when a measure first asks for
     it: on a large graph, building one costs as much as measuring it."""
@@ -330,18 +322,25 @@ class _Graphs:
         self._args = (node_ids, edges, keep, directed)
 
     @cached_property
-    def _weighted(self) -> tuple[nx.MultiGraph, nx.Graph]:
-        return _graphs(*self._args)
-
-    @property
     def multi(self) -> nx.MultiGraph:
         """Every kept tie, repeats and self-loops included."""
-        return self._weighted[0]
+        node_ids, edges, keep, directed = self._args
+        multi = nx.MultiDiGraph() if directed else nx.MultiGraph()
+        multi.add_nodes_from(node_ids)
+        for i in sorted(keep):
+            e = edges[i]
+            multi.add_edge(str(e["source"]), str(e["target"]), weight=float(e.get("weight", 1.0)))
+        return multi
 
-    @property
+    @cached_property
     def simple(self) -> nx.Graph:
         """One weighted tie per pair."""
-        return self._weighted[1]
+        return _collapse(self.multi, nx.DiGraph() if self.directed else nx.Graph())
+
+    @cached_property
+    def undirected(self) -> nx.Graph:
+        """One weighted tie per pair of nodes, whichever way the ties between them point."""
+        return _collapse(self.multi, nx.Graph()) if self.directed else self.simple
 
     @cached_property
     def plain(self) -> nx.Graph:
@@ -416,7 +415,7 @@ def _measure(claim: dict[str, Any], graphs: _Graphs, groups: dict[str, Any]) -> 
         holds = a is not None and _above(_rank_key(claim["metric"], a),
                                          _rank_key(claim["metric"], b))
         return {"holds": holds, "values": {claim["a"]: a, claim["b"]: b}}
-    undirected = _collapse(graphs.multi, nx.Graph()) if graphs.directed else graphs.simple
+    undirected = graphs.undirected
     if kind == "connected":
         return {"holds": nx.has_path(undirected, claim["a"], claim["b"])}
     if kind == "cut_node":
@@ -426,9 +425,10 @@ def _measure(claim: dict[str, Any], graphs: _Graphs, groups: dict[str, Any]) -> 
     seeds = claim["seeds"]
     together = 0
     for seed in range(seeds):
-        groups = nx.community.louvain_communities(undirected, weight="weight", seed=seed)
+        # networkx's louvain_communities(undirected, weight="weight", seed=seed), found faster.
+        found = chance._louvain(undirected, random.Random(seed))
         # Louvain places every node in exactly one group.
-        together += claim["b"] in next(g for g in groups if claim["a"] in g)
+        together += claim["b"] in next(g for g in found if claim["a"] in g)
     return {"holds": together * 2 > seeds, "together_in": f"{together} of {seeds} seeds",
             "seeds_split": 0 < together < seeds}
 

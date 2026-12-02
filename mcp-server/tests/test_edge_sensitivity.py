@@ -456,9 +456,9 @@ def test_an_isolated_node_is_in_the_graph():
 
 
 def test_parallel_ties_add_their_weights():
-    from edge_sensitivity import _graphs
+    from edge_sensitivity import _Graphs
     edges = [edge("a", "b", w=2.0), edge("a", "b", w=3.0), edge("b", "c", w=1.0)]
-    _, simple = _graphs(["a", "b", "c"], edges, frozenset(range(3)), directed=False)
+    simple = _Graphs(["a", "b", "c"], edges, frozenset(range(3)), directed=False).simple
     assert simple["a"]["b"]["weight"] == 5.0
     assert simple["b"]["c"]["weight"] == 1.0
 
@@ -918,3 +918,98 @@ def test_r4_2_an_isolate_in_the_same_definition_is_not_counted_as_tied():
               {"kind": "top_rank", "metric": "constraint", "node": "x", "top": 1},
               directed=False)["variants"][0]
     assert (out["rank"], out["tied_with"], out["holds"]) == (1, 0, True)
+
+
+# ── Each graph is built when asked for, and Louvain is networkx's ─────────────
+
+def random_ties(seed, n=30, ties=90, weights=(1.0, 2.0, 3.0)):
+    """A graph in three loose blocks, with repeated ties, both directions and ties to self."""
+    import random
+    rnd = random.Random(seed)
+    nodes = [{"id": f"n{i}"} for i in range(n)]
+    edges = []
+    while len(edges) < ties:
+        i, j = rnd.randrange(n), rnd.randrange(n)
+        if i % 3 == j % 3 or rnd.random() < 0.15:
+            edges.append(edge(f"n{i}", f"n{j}", w=rnd.choice(weights),
+                              kind=rnd.choice(["kin", "work"])))
+    return nodes, edges
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("weights", [(1.0, 2.0, 3.0), (0.5, 1.25, 3.0), (1.0,)])
+def test_same_group_counts_the_seeds_networkx_s_louvain_puts_the_pair_together(
+        directed, weights):
+    """The groups come from a faster Louvain than networkx's. It must find networkx's groups for
+    every seed, on the graph of every edge definition, whatever the weights."""
+    import networkx as nx
+
+    from edge_sensitivity import _definitions, _Graphs
+    counts = set()
+    for case in range(4):
+        nodes, edges = random_ties(case, weights=weights)
+        ids = sorted(n["id"] for n in nodes)
+        expected = {}
+        for name, _, keep, _ in _definitions(edges, drop_weight_below=None, uncertain=None,
+                                             type_column="kind", max_types=5, notes=[]):
+            g = _Graphs(ids, edges, keep, directed).undirected
+            assert not g.is_directed()
+            together = 0
+            for seed in range(4):
+                groups = nx.community.louvain_communities(g, weight="weight", seed=seed)
+                together += "n3" in next(group for group in groups if "n0" in group)
+            expected[name] = f"{together} of 4 seeds"
+        result = run(nodes, edges, {"kind": "same_group", "a": "n0", "b": "n3", "seeds": 4},
+                     directed=directed, type_column="kind")
+        found = {v["name"]: v["together_in"] for v in result["variants"]}
+        assert found == expected, case
+        assert len(found) >= 3
+        counts |= set(found.values())
+    assert len(counts) >= 2   # the pair is together in some graphs and apart in others
+
+
+def test_same_group_on_ties_that_weigh_nothing_puts_no_pair_together():
+    """A definition can keep only ties of weight 0. networkx's Louvain then leaves every node
+    on its own, so the claim breaks there; it must not stop the whole check."""
+    edges = [edge("a", "b", w=0.0, kind="kin"), edge("b", "c", w=0.0, kind="kin"),
+             edge("a", "b", w=2.0), edge("a", "c", w=2.0)]
+    result = run(NODES[:3], edges, {"kind": "same_group", "a": "a", "b": "b", "seeds": 2},
+                 directed=False, type_column="kind")
+    by = variants_by_name(result)
+    assert by["all ties"]["together_in"] == "2 of 2 seeds"
+    assert by["only kind = kin"]["together_in"] == "0 of 2 seeds"
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("metric", ["degree", "weighted_degree"])
+def test_a_degree_claim_builds_no_graph_of_merged_ties(metric, directed, monkeypatch):
+    """Degree is read from the ties as they are. Merging them into one tie per pair costs as
+    much as the measure, once per edge definition, and nothing reads the result."""
+    import edge_sensitivity
+    monkeypatch.setattr(edge_sensitivity, "_collapse",
+                        lambda *args: pytest.fail("merged the ties for a degree claim"))
+    result = run(NODES, BROKERED, {"kind": "top_rank", "metric": metric, "node": "c", "top": 3},
+                 directed=directed, drop_weight_below=[2.0])
+    assert [v["value"] for v in result["variants"]] == ([3, 2] if metric == "degree"
+                                                        else [7.0, 6.0])
+
+
+@pytest.mark.parametrize("kind", ["connected", "cut_node", "same_group"])
+def test_a_directed_graph_s_ties_are_merged_once_for_a_claim_that_ignores_direction(
+        kind, monkeypatch):
+    import edge_sensitivity
+    merged = []
+    collapse = edge_sensitivity._collapse
+
+    def counted(multi, simple):
+        merged.append(simple.is_directed())
+        return collapse(multi, simple)
+
+    monkeypatch.setattr(edge_sensitivity, "_collapse", counted)
+    claim = {"kind": kind, "node": "x", "a": "a", "b": "f", "seeds": 2}
+    result = run(NODES, BROKERED, claim, directed=True, drop_weight_below=[2.0])
+    assert merged == [False] * len(result["variants"]) == [False, False]
+    # x joins the two triangles only through its weak ties; a and f are in different triangles,
+    # so no Louvain run groups them.
+    assert [v["holds"] for v in result["variants"]] == (
+        [False, False] if kind == "same_group" else [True, False])
