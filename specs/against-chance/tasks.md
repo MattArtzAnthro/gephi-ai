@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 3
-- **Remaining**: 2
-- **Progress**: 60%
+- **Completed**: 5
+- **Remaining**: 0
+- **Progress**: 100%
 
 ---
 
@@ -35,12 +35,12 @@ _Completed tasks are ticked in place below._
 
 ### Phase 2: The tools
 
-- [ ] 4. `_read_whole_graph`, `gephi_group_mixing` and `gephi_compare_to_random`
+- [x] 4. `_read_whole_graph`, `gephi_group_mixing` and `gephi_compare_to_random`
   - Test first: tests/test_chance_tools.py::test_r4_1_only_get_requests_reach_gephi (fails: no tools yet)
   - Move the whole-graph read out of `gephi_edge_sensitivity`; edge limits; ledger entries
   - Requirements: [R4.1], [R4.2], [R4.4], [R5.3]
 
-- [ ] 5. The claim-verifier and the docs
+- [x] 5. The claim-verifier and the docs
   - Test first: tests/test_chance_tools.py::test_r5_4_the_claim_verifier_routes_group_and_cluster_claims_here (fails: not documented yet)
   - Agent tool list and prose, Codex verify-claim skill, both claim-verification and tool-reference copies, counts, CHANGELOG
   - Requirements: [R5.4], [R5.5]

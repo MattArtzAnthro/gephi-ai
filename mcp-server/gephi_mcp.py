@@ -40,6 +40,7 @@ from mcp.server import CacheHint, MCPServer
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
+import chance
 import gephi_mcp_viewer
 import text_network
 import web_map
@@ -4790,6 +4791,45 @@ async def gephi_whatif(edits: list[dict[str, Any]], include_slow: bool = False) 
 #: measure a partial graph.
 SENSITIVITY_MAX_EDGES = 200_000
 
+#: Edges gephi_group_mixing reads; and gephi_compare_to_random, where 100 rewirings of a graph
+#: this size take about a minute.
+CHANCE_MAX_EDGES = 200_000
+STRUCTURE_MAX_EDGES = 20_000
+
+
+async def _read_whole_graph(columns: str, max_edges: int, too_many: str
+                            ) -> dict[str, Any]:
+    """Every node (with `columns`) and every edge, or a failure saying why not.
+
+    A read that comes back short is refused, never measured: a result must describe the whole
+    graph. `too_many` is the refusal when the graph has more edges than `max_edges`, formatted
+    with {total}, {read} and {limit}.
+    """
+    nodes = await gephi.request("GET", "/graph/nodes", params={"columns": columns, "limit": 10**9})
+    if not nodes.get("success", True):
+        return nodes
+    node_list = nodes.get("nodes") or []
+    node_total = nodes.get("total")
+    if isinstance(node_total, int) and node_total > len(node_list):
+        return {"success": False,
+                "error": f"the graph has {node_total} nodes and {len(node_list)} were read, so "
+                         "the check would measure part of the graph; try again"}
+    edges = await gephi.request("GET", "/graph/edges", params={"limit": max_edges},
+                                timeout=SLOW_REQUEST_TIMEOUT)
+    if not edges.get("success", True):
+        return edges
+    edge_list = edges.get("edges") or []
+    total = edges.get("total")
+    if isinstance(total, int) and total > len(edge_list):
+        return {"success": False,
+                "error": too_many.format(total=total, read=len(edge_list), limit=max_edges)}
+    directed_flags = {bool(e.get("directed")) for e in edge_list}
+    return {"success": True, "nodes": node_list, "edges": edge_list,
+            "directed": directed_flags == {True}, "mixed": len(directed_flags) > 1}
+
+
+_MIXED_NOTE = "the graph mixes directed and undirected edges; it was measured as undirected"
+
 
 @_tool(name="gephi_edge_sensitivity")
 async def gephi_edge_sensitivity(claim: dict[str, Any],
@@ -4840,43 +4880,141 @@ async def gephi_edge_sensitivity(claim: dict[str, Any],
     sentence to report. Values within floating-point rounding of each other count as tied. Pass the
     counts to gephi_claim_record under `numbers`, and say in its caveat where the claim breaks.
     """
-    nodes = await gephi.request("GET", "/graph/nodes", params={"columns": "label", "limit": 10**9})
-    if not nodes.get("success", True):
-        return fmt(nodes)
-    node_list = nodes.get("nodes") or []
-    node_total = nodes.get("total")
-    if isinstance(node_total, int) and node_total > len(node_list):
-        return fmt({"success": False,
-                    "error": f"the graph has {node_total} nodes and {len(node_list)} were "
-                             "read, so the check would measure part of the graph; try again"})
-    edges = await gephi.request("GET", "/graph/edges", params={"limit": SENSITIVITY_MAX_EDGES},
-                                timeout=SLOW_REQUEST_TIMEOUT)
-    if not edges.get("success", True):
-        return fmt(edges)
-    edge_list = edges.get("edges") or []
-    total = edges.get("total")
-    if isinstance(total, int) and total > len(edge_list):
-        return fmt({"success": False,
-                    "error": f"the graph has {total} edges and {len(edge_list)} were read; "
-                             f"past {SENSITIVITY_MAX_EDGES} edges this check refuses rather "
-                             "than measure part of the graph. Check the claim on a subgraph "
-                             "(an ego network or one component) in its own workspace."})
-    directed_flags = {bool(e.get("directed")) for e in edge_list}
-    directed = directed_flags == {True}
+    read = await _read_whole_graph(
+        "label", SENSITIVITY_MAX_EDGES,
+        "the graph has {total} edges and {read} were read; past {limit} edges this check "
+        "refuses rather than measure part of the graph. Check the claim on a subgraph (an ego "
+        "network or one component) in its own workspace.")
+    if not read.get("success"):
+        return fmt(read)
     try:
         result = await asyncio.to_thread(
-            edge_sensitivity_run, node_list, edge_list, claim,
-            directed=directed, drop_weight_below=drop_weight_below, uncertain=uncertain,
-            type_column=type_column)
+            edge_sensitivity_run, read["nodes"], read["edges"], claim,
+            directed=read["directed"], drop_weight_below=drop_weight_below,
+            uncertain=uncertain, type_column=type_column)
     except SensitivityError as refused:
         return fmt({"success": False, "error": str(refused)})
-    if len(directed_flags) > 1:
-        result["notes"].append("the graph mixes directed and undirected edges; it was measured "
-                               "as undirected")
+    if read["mixed"]:
+        result["notes"].append(_MIXED_NOTE)
     LEDGER.record("edge_sensitivity", claim=result["claim"],
                   definitions=[v["name"] for v in result["variants"]],
                   holds_in=result["summary"]["holds_in"], out_of=result["summary"]["out_of"])
     return fmt({"success": True, **result})
+
+
+_TOO_BIG_TO_COMPARE = ("The graph has {total} edges; this comparison handles up to {limit}. "
+                       "Compare a component or an ego network in its own workspace.")
+
+
+def _chance_notes(read: dict[str, Any], set_aside: dict[str, int]) -> list[str]:
+    notes = [_MIXED_NOTE] if read["mixed"] else []
+    if set_aside["self_loops"] or set_aside["repeated_ties"]:
+        notes.append(f"{set_aside['self_loops']} self-loops and {set_aside['repeated_ties']} "
+                     "repeated ties were set aside; each pair of nodes counts one tie")
+    return notes
+
+
+def _column_value(node: dict[str, Any], column: str) -> Any:
+    """The node's value in the one column asked for. The plugin keys values by the column's
+    title and matches the name asked for by id or title, so a lone value is that column's."""
+    attributes = node.get("attributes") or {}
+    if len(attributes) == 1:
+        return next(iter(attributes.values()))
+    wanted = column.strip().lower()
+    return next((v for k, v in attributes.items() if k.strip().lower() == wanted), None)
+
+
+@_tool(name="gephi_group_mixing")
+async def gephi_group_mixing(column: str, numeric: bool = False,
+                             permutations: int = chance.PERMUTATIONS,
+                             seed: int | None = None) -> str:
+    """Do ties keep inside groups more than group sizes alone would make them? Read-only.
+
+    A large group has mostly internal ties even when ties form at random, so a low E-I index
+    says little by itself. This measures the E-I index, (external - internal) / (external +
+    internal) ties, overall and per group, and the assortativity coefficient, then compares each
+    whole-graph value with the same value after shuffling the group labels across the nodes
+    `permutations` times (100 to 10,000), keeping every tie and every group's size.
+
+    column: a node column, by id or title. Nodes with no value are left out with their ties,
+      and counted. numeric=true measures a number column (age, years in post) by numeric
+      assortativity instead of groups.
+    seed: repeats a run exactly; when omitted one is drawn and returned.
+
+    The share is the fraction of shuffles at least as far from the shuffled mean as the observed
+    value, (k + 1) / (n + 1), never 0. Above 0.05 the sentence says the value is within what
+    shuffled labels produce. Self-loops and repeated ties are set aside, and each pair counts once.
+
+    Returns {success, column, numeric, graph, observed, groups (categories only), chance,
+    permutations, seed, left_out, set_aside, notes, sentence}. Each chance entry is {observed,
+    mean, low, high, share}, low and high bounding the middle 95% of the shuffles. Report the
+    sentence; the run is recorded in gephi_session_receipt.
+    """
+    try:
+        chance.check_range("permutations", permutations, chance.PERMUTATIONS_RANGE)
+    except chance.ChanceError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    read = await _read_whole_graph(column, CHANCE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
+    if not read.get("success"):
+        return fmt(read)
+    graph, set_aside = chance.simple_graph([n["id"] for n in read["nodes"]], read["edges"],
+                                           read["directed"])
+    values = {str(n["id"]): _column_value(n, column) for n in read["nodes"]}
+    try:
+        result = await asyncio.to_thread(chance.mixing, graph, values, numeric=numeric,
+                                         permutations=permutations, seed=seed)
+    except chance.ChanceError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    result = {"success": True, "column": column, "numeric": numeric, **result,
+              "set_aside": set_aside, "notes": _chance_notes(read, set_aside)}
+    result["sentence"] = chance.sentence(result)
+    LEDGER.record("group_mixing", column=column, numeric=numeric, permutations=permutations,
+                  seed=result["seed"],
+                  shares={k: v["share"] for k, v in result["chance"].items()})
+    return fmt(result)
+
+
+@_tool(name="gephi_compare_to_random")
+async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
+                                  seed: int | None = None) -> str:
+    """Is the graph more clustered, or more divided into groups, than its degrees alone make it?
+
+    Read-only. A graph with a few hubs shows clustering and communities whatever made its ties.
+    This compares average clustering and Louvain modularity with `rewirings` graphs (20 to
+    1,000) whose ties are swapped so every node keeps its degree (in and out separately when
+    directed), with no self-loop or repeated tie. The rewired graphs form one chain: 10 swaps
+    per edge before the first, then one swap per edge between graphs.
+
+    seed: repeats a run exactly; when omitted one is drawn and returned.
+
+    The share is the fraction of rewired graphs scoring at least the observed value, (k + 1) /
+    (n + 1), never 0. Above 0.05 the sentence says the value is within what rewiring produces.
+    Refuses graphs over 20,000 edges (100 rewirings of 10,000 edges take about half a minute),
+    and graphs too small or too dense to rewire.
+
+    Returns {success, graph, observed, chance, rewirings, swaps, seed, set_aside, notes,
+    sentence}. Each chance entry is {observed, mean, low, high, share}. Report the sentence; the
+    run is recorded in gephi_session_receipt.
+    """
+    try:
+        chance.check_range("rewirings", rewirings, chance.REWIRINGS_RANGE)
+    except chance.ChanceError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    read = await _read_whole_graph("label", STRUCTURE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
+    if not read.get("success"):
+        return fmt(read)
+    graph, set_aside = chance.simple_graph([n["id"] for n in read["nodes"]], read["edges"],
+                                           read["directed"])
+    try:
+        result = await asyncio.to_thread(chance.structure, graph, rewirings=rewirings, seed=seed)
+    except chance.ChanceError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    result = {"success": True, **result, "set_aside": set_aside,
+              "notes": _chance_notes(read, set_aside)}
+    result["sentence"] = chance.sentence(result)
+    LEDGER.record("random_comparison", rewirings=rewirings, seed=result["seed"],
+                  shares={k: v["share"] for k, v in result["chance"].items()})
+    return fmt(result)
 
 
 @_tool(name="gephi_compare_nodes")

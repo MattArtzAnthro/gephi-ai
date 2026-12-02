@@ -113,7 +113,7 @@ skill, and both copies of `claim-verification.md` route "groups keep to themselv
 | chance entry | `{observed, mean, low, high, share}` | `low` and `high` are the 2.5th and 97.5th percentiles of the chance values; `share` is (k + 1) / (n + 1) |
 | mixing share | two-sided | k counts chance values with \|v − mean\| ≥ \|observed − mean\| |
 | structure share | one-sided | k counts rewired values ≥ observed |
-| result | `{success, column?, numeric?, graph: {nodes, edges, directed}, observed, groups?, chance, permutations or rewirings, seed, left_out?, set_aside, notes, sentence}` | |
+| result | `{success, column?, numeric?, graph: {nodes, ties, directed}, observed, groups?, chance, permutations or rewirings, seed, left_out?, set_aside, notes, sentence}` | |
 
 ## State and Invariants
 

@@ -36,7 +36,8 @@ _LEGEND_CHANNELS: dict[str, str] = {
 }
 
 #: Analyses whose results a methods note reports, each run kept (two comparisons are two findings).
-_ANALYSES = ("compare_partitions", "community_stability", "edge_sensitivity")
+_ANALYSES = ("compare_partitions", "community_stability", "edge_sensitivity", "group_mixing",
+             "random_comparison")
 
 #: Files written for other people to open, kept so the receipt says what left the project.
 _EXPORTS = ("web_map",)

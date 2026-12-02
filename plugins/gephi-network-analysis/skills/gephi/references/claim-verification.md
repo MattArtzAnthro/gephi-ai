@@ -26,12 +26,18 @@ number.** Do not narrate a verdict before the measurement has run.
 | "they are only a few steps apart" / "these two are far apart" | `gephi_find_shortest_path(a, b)` | `steps` (and `length` when weights are distances), against the network's average path length |
 | "the network grew / fragmented after X" | slice before and after with `gephi_time_slice`, same statistics in each (see change-over-time.md) | the per-period numbers, with the windows named |
 | "these accounts form a natural cluster" | `gephi_visual_qa` with `partition_column` set to the proposed grouping | the partition verdict |
+| "these groups keep to themselves" / "people tie mostly within their own group" | `gephi_group_mixing(column)` on the group column | the E-I index and assortativity against shuffled labels: `share` at or below 0.05, or the value is within what group sizes alone produce |
+| "this network is tightly clustered" / "it divides into communities" | `gephi_compare_to_random()` | clustering and modularity against rewired graphs that keep every degree, with their `share` |
 
 The measurement tools already exist; the work is picking the right one and
 reading its number honestly. `gephi_compare_nodes` and `gephi_whatif` are the
 two built for this: the first for comparing two nodes, the second for "what
 would happen if" robustness claims. `gephi_edge_sensitivity` then asks whether
-the verdict survives a change in what counts as a tie. A plain statistic and a ranking answer most
+the verdict survives a change in what counts as a tie, and `gephi_group_mixing` and
+`gephi_compare_to_random` ask whether a pattern is more than chance would produce: a large group
+keeps most of its ties inside even at random, and hubs alone create clustering and communities.
+Report their `sentence`; above a share of 0.05 the pattern is within what chance produces, never
+"different from chance". A plain statistic and a ranking answer most
 centrality and importance claims.
 
 ## The metric has to match the word

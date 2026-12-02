@@ -64,6 +64,13 @@ def simple_graph(node_ids: list[str], edges: list[dict[str, Any]], directed: boo
     return g, {"self_loops": loops, "repeated_ties": repeats}
 
 
+def check_range(name: str, value: int, bounds: tuple[int, int]) -> None:
+    """Refuse a count outside its range, naming the range."""
+    low, high = bounds
+    if not low <= value <= high:
+        raise ChanceError(f"{name} must be between {low} and {high:,}.")
+
+
 def draw_seed(seed: int | None) -> int:
     """The seed to use: the one given, or a fresh one that the result reports."""
     return int(seed) if seed is not None else secrets.randbelow(2**31)
@@ -161,9 +168,7 @@ def _valued(g: nx.Graph, values: dict[str, Any], numeric: bool) -> dict[str, Any
 def mixing(g: nx.Graph, values: dict[str, Any], *, numeric: bool, permutations: int,
            seed: int | None) -> dict[str, Any]:
     """How far ties stay inside groups, against the same graph with its group labels shuffled."""
-    low, high = PERMUTATIONS_RANGE
-    if not low <= permutations <= high:
-        raise ChanceError(f"permutations must be between {low} and {high:,}.")
+    check_range("permutations", permutations, PERMUTATIONS_RANGE)
     seed = draw_seed(seed)
     valued = _valued(g, values, numeric)
     if len(set(valued.values())) < 2:
@@ -285,9 +290,7 @@ def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any
     is whether the graph is more clustered, or more divided into groups, than its degrees alone
     would make it.
     """
-    low, high = REWIRINGS_RANGE
-    if not low <= rewirings <= high:
-        raise ChanceError(f"rewirings must be between {low} and {high:,}.")
+    check_range("rewirings", rewirings, REWIRINGS_RANGE)
     seed = draw_seed(seed)
     if g.number_of_edges() < 2:
         raise ChanceError(_UNREWIRABLE)

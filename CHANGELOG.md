@@ -19,6 +19,16 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   is drawn from the same read of the graph as the map, so it lists only the groups the file
   shows. `file` must be an absolute path. Each export is listed under `exports` in
   `gephi_session_receipt`, and a record that holds one is kept however many graphs follow.
+- **`gephi_group_mixing` and `gephi_compare_to_random`: is a pattern more than chance?** A large
+  group keeps most of its ties inside even when ties form at random, and a few hubs produce
+  clustering and communities whatever made the ties. `gephi_group_mixing` measures the E-I index
+  (overall and per group) and assortativity, categorical or numeric, against the same graph with
+  its group labels shuffled 1,000 times. `gephi_compare_to_random` measures average clustering and
+  Louvain modularity against 100 graphs rewired so every node keeps its degree. Each reports the
+  middle 95% of the chance values, the share at least as extreme, and a sentence that never calls
+  a share above 0.05 a difference. Both are read-only, take a seed so a run can be repeated, and
+  are recorded in `gephi_session_receipt`; the claim-verifier routes "groups keep to themselves"
+  and "it is clustered" claims to them.
 
 ### Fixed
 - `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.

@@ -97,7 +97,7 @@ def test_the_readme_category_counts_add_up_to_the_number_of_tools():
 def test_every_surface_that_states_a_tool_count_states_the_same_one():
     """A stale tool count is a claim about capability that a reader acts on.
 
-    The count lives on nine surfaces. It drifted once already: plugin.json said
+    The count lives on every surface below. It drifted once already: plugin.json said
     106 while the other eight said 112, because the release sweep covered seven
     files and nobody had counted the ones outside it. This test derives the truth
     from the registrations and holds every surface to it, so the next surface that
@@ -119,9 +119,15 @@ def test_every_surface_that_states_a_tool_count_states_the_same_one():
         "plugins/claude-code/.claude-plugin/plugin.json": _read(
             "plugins/claude-code/.claude-plugin/plugin.json"
         ),
+        "plugins/gephi-network-analysis/skills/gephi/SKILL.md": _read(
+            "plugins/gephi-network-analysis/skills/gephi/SKILL.md"
+        ),
+        "plugins/gephi-network-analysis/.codex-plugin/plugin.json": _read(
+            "plugins/gephi-network-analysis/.codex-plugin/plugin.json"
+        ),
     }
 
-    pattern = re.compile(r"\b(\d{2,4})\s+(?:MCP\s+)?tools\b")
+    pattern = re.compile(r"\b(\d{2,4})\s+(?:local\s+)?(?:MCP\s+)?tools\b")
     checked = 0
     for name, text in surfaces.items():
         for found in pattern.findall(text):

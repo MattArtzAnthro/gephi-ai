@@ -32,7 +32,9 @@ before choosing the method.
    - comparison, such as "X is more central than Y": compute the named metric,
      then call `gephi_compare_nodes`;
    - connectivity: use `gephi_visual_qa` with the claimed grouping, or count
-     cross-group edges with `gephi_query_edges`;
+     cross-group edges with `gephi_query_edges`; for "these groups keep to
+     themselves", call `gephi_group_mixing` on the group column, since a large
+     group keeps most ties inside even at random;
    - importance: compute the metric the word implies (bridge means betweenness,
      reach may mean degree or PageRank) and rank the relevant nodes with the
      ranking rule. Gephi's eigenvector centrality can rank nodes differently from
@@ -40,7 +42,9 @@ before choosing the method.
      PageRank;
    - grouping, such as "these accounts form a tight cluster": compute
      modularity, then `gephi_community_stability`; a group that does not stay
-     together across runs is not a tight cluster;
+     together across runs is not a tight cluster. For "the network is clustered"
+     or "it splits into communities", call `gephi_compare_to_random`: hubs alone
+     produce both, so the claim needs a share at or below 0.05;
    - robustness: call `gephi_whatif`, which edits and deletes a scratch workspace
      while leaving the real graph unchanged. Also remove the next comparable node,
      and credit the effect to X only if it clearly exceeds that comparison;
