@@ -39,11 +39,20 @@ from typing import Any
 
 import networkx as nx
 
-METRICS = ("degree", "weighted_degree", "betweenness")
+import brokerage
+
+METRICS = ("degree", "weighted_degree", "betweenness", "effective_size", "constraint",
+           "brokerage")
+#: Ranked lowest first: a low constraint is the broker's position.
+LOWER_IS_HIGHER = frozenset({"constraint"})
+#: Measured on the tie structure the way gephi_brokerage measures it.
+BROKERAGE_METRICS = ("effective_size", "constraint", "brokerage")
 KINDS = ("top_rank", "higher", "connected", "cut_node", "same_group")
 
 #: Exact betweenness costs nodes x edges per definition; past this many nodes it is refused.
 BETWEENNESS_NODE_CAP = 3000
+#: Constraint and the role counts grow with each node's degree squared, per definition.
+BROKERAGE_EDGE_CAP = 100_000
 #: Edge types checked one by one, most frequent first.
 MAX_TYPES = 8
 #: Louvain runs per definition for a same_group claim.
@@ -118,6 +127,11 @@ def _check_claim(claim: dict[str, Any], resolve: Callable[[Any], str]) -> dict[s
         if metric not in METRICS:
             raise SensitivityError(f"unknown metric {metric!r}; use one of {', '.join(METRICS)}")
         out["metric"] = metric
+        if metric == "brokerage":
+            if claim.get("role") in (None, "") or claim.get("group_column") in (None, ""):
+                raise SensitivityError("A brokerage claim needs group_column and role.")
+            out["role"] = claim["role"]
+            out["group_column"] = claim["group_column"]
     if kind in ("top_rank", "cut_node"):
         out["node"] = resolve(need("node"))
     if kind == "top_rank":
@@ -317,29 +331,57 @@ def _collapse(multi: nx.MultiGraph, simple: nx.Graph) -> nx.Graph:
     return simple
 
 
-def _metric(name: str, multi: nx.MultiGraph, simple: nx.Graph) -> dict[str, float]:
+def _metric(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph,
+            groups: dict[str, Any]) -> dict[str, float | None]:
+    name = claim["metric"]
     if name == "degree":
         return dict(multi.degree())
     if name == "weighted_degree":
         return dict(multi.degree(weight="weight"))
-    return nx.betweenness_centrality(simple, normalized=False)
+    if name == "betweenness":
+        return nx.betweenness_centrality(simple, normalized=False)
+    plain = simple.copy()
+    plain.remove_edges_from(list(nx.selfloop_edges(plain)))
+    if name in ("effective_size", "constraint"):
+        holes = brokerage.holes(plain, weighted=False)
+        return {n: v[name] for n, v in holes.items()}
+    try:
+        counts = brokerage.roles(plain, groups, column=f"column {claim['group_column']}")["counts"]
+    except brokerage.BrokerageError as refused:
+        raise SensitivityError(str(refused)) from refused
+    return {n: counts[n][claim["role"]] if n in counts else None for n in plain}
 
 
-def _measure(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph) -> dict[str, Any]:
+def _rank_key(metric: str, value: float | None) -> float:
+    """Larger ranks higher. Constraint is reversed; a node with no value ranks below all."""
+    if value is None:
+        return -math.inf
+    return -value if metric in LOWER_IS_HIGHER else value
+
+
+def _measure(claim: dict[str, Any], multi: nx.MultiGraph, simple: nx.Graph,
+             groups: dict[str, Any]) -> dict[str, Any]:
     kind = claim["kind"]
     if kind == "top_rank":
-        values = _metric(claim["metric"], multi, simple)
+        values = _metric(claim, multi, simple, groups)
         mine = values[claim["node"]]
-        rank = 1 + sum(1 for v in values.values() if _above(v, mine))
+        if mine is None:
+            # No value (no ties, or no group): the node is not ranked, so it is in no top k.
+            return {"holds": False, "value": None, "rank": None, "tied_with": 0}
+        keys = [_rank_key(claim["metric"], v) for v in values.values()]
+        key = _rank_key(claim["metric"], mine)
+        rank = 1 + sum(1 for k in keys if _above(k, key))
         # Holds only if the node is in the top k even when ties are counted against it: when
         # every node scores 0, none of them is "the" top node.
-        at_or_above = sum(1 for v in values.values() if not _above(mine, v))
+        at_or_above = sum(1 for k in keys if not _above(key, k))
         return {"holds": at_or_above <= claim["top"], "value": mine, "rank": rank,
                 "tied_with": at_or_above - rank}
     if kind == "higher":
-        values = _metric(claim["metric"], multi, simple)
+        values = _metric(claim, multi, simple, groups)
         a, b = values[claim["a"]], values[claim["b"]]
-        return {"holds": _above(a, b), "values": {claim["a"]: a, claim["b"]: b}}
+        holds = a is not None and _above(_rank_key(claim["metric"], a),
+                                         _rank_key(claim["metric"], b))
+        return {"holds": holds, "values": {claim["a"]: a, claim["b"]: b}}
     undirected = _collapse(multi, nx.Graph()) if simple.is_directed() else simple
     if kind == "connected":
         return {"holds": nx.has_path(undirected, claim["a"], claim["b"])}
@@ -382,13 +424,15 @@ def _summary(variants: list[dict[str, Any]]) -> dict[str, Any]:
 def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[str, Any], *,
         directed: bool, drop_weight_below: list[float] | None = None,
         uncertain: dict[str, Any] | None = None, type_column: str | None = None,
-        max_types: int = MAX_TYPES,
-        betweenness_node_cap: int = BETWEENNESS_NODE_CAP) -> dict[str, Any]:
+        max_types: int = MAX_TYPES, groups: dict[str, Any] | None = None,
+        betweenness_node_cap: int = BETWEENNESS_NODE_CAP,
+        brokerage_edge_cap: int = BROKERAGE_EDGE_CAP) -> dict[str, Any]:
     """Measure `claim` under every edge definition and report where it holds.
 
     nodes: [{"id", "label"?}]; edges: [{"source", "target", "weight"?, "label"?, "attributes"?}],
-    as Gephi's /graph/nodes and /graph/edges return them. Raises SensitivityError for a request
-    that cannot be answered as asked.
+    as Gephi's /graph/nodes and /graph/edges return them. groups maps node id to the value of a
+    brokerage claim's group column. Raises SensitivityError for a request that cannot be
+    answered as asked.
     """
     if not edges:
         raise SensitivityError("the graph has no edges, so there is no edge definition to vary")
@@ -401,6 +445,18 @@ def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[st
             f"exact betweenness on {len(node_ids)} nodes, once per edge definition, is past the "
             f"{betweenness_node_cap}-node limit; use degree, or check the claim on a subgraph "
             "(an ego network or one component)")
+    if checked.get("metric") in BROKERAGE_METRICS and len(edges) > brokerage_edge_cap:
+        raise SensitivityError(
+            f"{checked['metric']} on {len(edges)} edges, once per edge definition, is past the "
+            f"{brokerage_edge_cap:,}-edge limit; check the claim on a subgraph (an ego network "
+            "or one component)")
+    if checked.get("metric") == "brokerage":
+        roles = [*(brokerage.ROLES_DIRECTED if directed else brokerage.ROLES_UNDIRECTED),
+                 "total"]
+        if checked["role"] not in roles:
+            kind = "a directed" if directed else "an undirected"
+            raise SensitivityError(f"unknown role {checked['role']!r} for {kind} graph; use one "
+                                   f"of {', '.join(roles)}")
 
     notes: list[str] = []
     variants = []
@@ -410,7 +466,7 @@ def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[st
         multi, simple = _graphs(node_ids, edges, keep, directed)
         variants.append({"name": name, "family": family, "edges_kept": len(keep),
                          "edges_dropped": len(edges) - len(keep), **extra,
-                         **_measure(checked, multi, simple)})
+                         **_measure(checked, multi, simple, groups or {})})
     return {"claim": checked,
             "graph": {"nodes": len(node_ids), "edges": len(edges), "directed": directed},
             "variants": variants, "summary": _summary(variants), "notes": notes}

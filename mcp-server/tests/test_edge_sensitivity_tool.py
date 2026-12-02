@@ -159,3 +159,38 @@ async def test_gephis_own_edge_type_reaches_the_check(monkeypatch):
     out = await call(claim={"kind": "cut_node", "node": "x"}, type_column="type")
     assert out["success"] is True
     assert "only type = kin" in [v["name"] for v in out["variants"]]
+
+
+# Spec: specs/brokerage
+
+SIDES = {"a": "L", "b": "L", "c": "L", "d": "R", "e": "R", "f": "R", "x": "M"}
+
+
+async def test_r4_3_a_role_claim_reads_its_group_column_and_ranks_by_it(monkeypatch):
+    grouped = {"success": True, "nodes": [{"id": n, "label": n.upper(),
+                                           "attributes": {"Side": g}} for n, g in SIDES.items()]}
+    rec = Recorder(nodes=grouped)
+    monkeypatch.setattr(gephi_mcp.gephi, "request", rec)
+    monkeypatch.setattr(gephi_mcp, "LEDGER", Ledger())
+    out = await call(claim={"kind": "top_rank", "metric": "brokerage", "role": "liaison",
+                            "group_column": "side", "node": "x", "top": 1},
+                     drop_weight_below=[2])
+    node_read = next(c for c in rec.calls if c["endpoint"] == "/graph/nodes")
+    assert node_read["params"]["columns"] == "side"
+    by = {v["name"]: v for v in out["variants"]}
+    assert by["all ties"]["value"] == 1 and by["all ties"]["holds"] is True
+    assert by["weight >= 2"]["holds"] is False
+    assert all(c["method"] == "GET" for c in rec.calls)
+
+
+async def test_r4_2_a_constraint_claim_reads_only_labels(recorder):
+    out = await call(claim={"kind": "top_rank", "metric": "constraint", "node": "x", "top": 1})
+    assert out["success"] is True and out["variants"][0]["value"] == pytest.approx(0.5)
+    node_read = next(c for c in recorder.calls if c["endpoint"] == "/graph/nodes")
+    assert node_read["params"]["columns"] == "label"
+
+
+async def test_a_role_claim_with_no_group_column_is_refused_as_an_error(recorder):
+    out = await call(claim={"kind": "top_rank", "metric": "brokerage", "role": "liaison",
+                            "node": "x", "top": 1})
+    assert out == {"success": False, "error": "A brokerage claim needs group_column and role."}

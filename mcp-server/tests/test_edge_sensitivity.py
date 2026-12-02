@@ -736,3 +736,158 @@ def test_the_split_warning_follows_the_verdict_rather_than_replacing_it():
 def test_the_graph_summary_counts_nodes_and_edges():
     result = run(NODES, BROKERED, {"kind": "cut_node", "node": "x"}, directed=False)
     assert result["graph"] == {"nodes": 7, "edges": 8, "directed": False}
+
+
+# ── Brokerage metrics ────────────────────────────────────────────────────────
+# Spec: specs/brokerage
+
+SIDES = {"a": "L", "b": "L", "c": "L", "d": "R", "e": "R", "f": "R", "x": "M"}
+
+
+def _plain(edges_):
+    import networkx as nx
+    g = nx.Graph()
+    g.add_nodes_from(n["id"] for n in NODES)
+    g.add_edges_from((e["source"], e["target"]) for e in edges_)
+    return g
+
+
+def test_r4_1_an_effective_size_claim_ranks_highest_first():
+    import networkx as nx
+    result = run(NODES, BROKERED, {"kind": "top_rank", "metric": "effective_size", "node": "c",
+                                   "top": 2}, directed=False, drop_weight_below=[2.0])
+    by = variants_by_name(result)
+    full = by["all ties"]
+    assert full["value"] == pytest.approx(nx.effective_size(_plain(BROKERED))["c"])
+    assert full["rank"] == 1 and full["tied_with"] == 1 and full["holds"] is True
+    # Without x's ties c's alters a and b are tied to each other: effective size 1, as for a.
+    assert by["weight >= 2"]["holds"] is False
+
+
+def test_r4_1_higher_on_effective_size():
+    result = run(NODES, BROKERED, {"kind": "higher", "metric": "effective_size", "a": "c",
+                                   "b": "a"}, directed=False)
+    full = result["variants"][0]
+    assert full["holds"] is True
+    assert full["values"] == {"c": pytest.approx(7 / 3), "a": pytest.approx(1.0)}
+
+
+def test_r4_2_a_constraint_claim_ranks_lowest_first():
+    result = run(NODES, BROKERED, {"kind": "top_rank", "metric": "constraint", "node": "x",
+                                   "top": 1}, directed=False, drop_weight_below=[2.0])
+    by = variants_by_name(result)
+    full = by["all ties"]
+    # x's two contacts are not tied to each other: constraint 2 * (1/2)^2 = 0.5, the lowest.
+    assert full["value"] == pytest.approx(0.5)
+    assert full["rank"] == 1 and full["holds"] is True
+    # Without its weak ties x has no contacts, so it has no constraint and cannot rank.
+    assert by["weight >= 2"]["value"] is None
+    assert by["weight >= 2"]["rank"] is None and by["weight >= 2"]["holds"] is False
+
+
+def test_r4_2_higher_on_constraint_means_lower_constraint():
+    def holds(a, b):
+        return run(NODES, BROKERED, {"kind": "higher", "metric": "constraint", "a": a, "b": b},
+                   directed=False)["variants"][0]["holds"]
+    assert holds("x", "c") is True
+    assert holds("c", "x") is False
+
+
+def test_r4_2_a_node_with_no_constraint_ranks_below_every_node_with_one():
+    with_isolate = [*NODES, {"id": "z", "label": "Z"}]
+    result = run(with_isolate, BROKERED, {"kind": "higher", "metric": "constraint", "a": "a",
+                                          "b": "z"}, directed=False)
+    full = result["variants"][0]
+    assert full["holds"] is True and full["values"]["z"] is None
+    result = run(with_isolate, BROKERED, {"kind": "higher", "metric": "constraint", "a": "z",
+                                          "b": "a"}, directed=False)
+    assert result["variants"][0]["holds"] is False
+
+
+def test_r4_3_a_role_claim_ranks_by_that_role_in_each_definition():
+    claim = {"kind": "top_rank", "metric": "brokerage", "role": "liaison",
+             "group_column": "side", "node": "x", "top": 1}
+    result = run(NODES, BROKERED, claim, directed=False, drop_weight_below=[2.0], groups=SIDES)
+    by = variants_by_name(result)
+    # c - x - d joins three groups: x's one liaison path.
+    assert by["all ties"]["value"] == 1 and by["all ties"]["holds"] is True
+    assert by["weight >= 2"]["value"] == 0 and by["weight >= 2"]["holds"] is False
+    assert result["claim"] == claim
+
+
+def test_r4_3_a_role_claim_on_a_directed_graph_uses_the_directed_roles():
+    directed = [edge("c", "x", directed=True), edge("x", "d", directed=True),
+                edge("a", "c", directed=True)]
+    claim = {"kind": "higher", "metric": "brokerage", "role": "gatekeeper",
+             "group_column": "side", "a": "c", "b": "x"}
+    # a -> c -> x: a and c share group L, x is M, so c carries its group's tie out:
+    # representative, not gatekeeper. x has c -> x -> d, three groups: liaison.
+    out = run(NODES, directed, claim, directed=True, groups=SIDES)["variants"][0]
+    assert out["values"] == {"c": 0, "x": 0} and out["holds"] is False
+    claim["role"] = "representative"
+    out = run(NODES, directed, claim, directed=True, groups=SIDES)["variants"][0]
+    assert out["values"] == {"c": 1, "x": 0} and out["holds"] is True
+
+
+def test_r4_3_the_total_across_roles_can_be_claimed():
+    claim = {"kind": "higher", "metric": "brokerage", "role": "total",
+             "group_column": "side", "a": "c", "b": "a"}
+    out = run(NODES, BROKERED, claim, directed=False, groups=SIDES)["variants"][0]
+    # c: a - c - x and b - c - x are open (L, L, M); a - c - b is closed.
+    assert out["values"] == {"c": 2, "a": 0} and out["holds"] is True
+
+
+def test_r4_3_a_node_with_no_group_has_no_role_count():
+    claim = {"kind": "top_rank", "metric": "brokerage", "role": "liaison",
+             "group_column": "side", "node": "x", "top": 3}
+    out = run(NODES, BROKERED, claim, directed=False,
+              groups={**SIDES, "x": None})["variants"][0]
+    assert out["value"] is None and out["holds"] is False
+
+
+@pytest.mark.parametrize("claim", [
+    {"kind": "top_rank", "metric": "brokerage", "node": "x", "top": 1, "role": "liaison"},
+    {"kind": "top_rank", "metric": "brokerage", "node": "x", "top": 1, "group_column": "side"},
+    {"kind": "higher", "metric": "brokerage", "a": "x", "b": "c", "role": "",
+     "group_column": "side"},
+])
+def test_a_brokerage_claim_needs_group_column_and_role(claim):
+    with pytest.raises(SensitivityError) as refused:
+        run(NODES, BROKERED, claim, directed=False, groups=SIDES)
+    assert str(refused.value) == "A brokerage claim needs group_column and role."
+
+
+def test_a_role_the_graph_cannot_separate_is_refused_with_the_roles_it_can():
+    claim = {"kind": "top_rank", "metric": "brokerage", "role": "gatekeeper",
+             "group_column": "side", "node": "x", "top": 1}
+    with pytest.raises(SensitivityError) as refused:
+        run(NODES, BROKERED, claim, directed=False, groups=SIDES)
+    assert str(refused.value) == (
+        "unknown role 'gatekeeper' for an undirected graph; use one of coordinator, itinerant, "
+        "representative_or_gatekeeper, liaison, total")
+
+
+def test_a_group_column_no_node_holds_is_refused_by_name():
+    claim = {"kind": "top_rank", "metric": "brokerage", "role": "liaison",
+             "group_column": "side", "node": "x", "top": 1}
+    with pytest.raises(SensitivityError) as refused:
+        run(NODES, BROKERED, claim, directed=False, groups={})
+    assert str(refused.value) == ("No node has a value in column side. Check the column name "
+                                  "with gephi_get_columns.")
+
+
+@pytest.mark.parametrize("metric", ["constraint", "effective_size", "brokerage"])
+def test_brokerage_metrics_past_the_edge_cap_are_refused_before_any_work(metric):
+    claim = {"kind": "top_rank", "metric": metric, "node": "x", "top": 1, "role": "liaison",
+             "group_column": "side"}
+    with pytest.raises(SensitivityError, match="past the 7-edge limit"):
+        run(NODES, BROKERED, claim, directed=False, groups=SIDES, brokerage_edge_cap=7)
+    assert run(NODES, BROKERED, claim, directed=False, groups=SIDES,
+               brokerage_edge_cap=8)["variants"]
+
+
+def test_self_loops_do_not_reach_the_brokerage_measures():
+    looped = [*BROKERED, edge("x", "x")]
+    out = run(NODES, looped, {"kind": "top_rank", "metric": "constraint", "node": "x", "top": 1},
+              directed=False)["variants"][0]
+    assert out["value"] == pytest.approx(0.5)

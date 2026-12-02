@@ -4857,8 +4857,13 @@ async def gephi_edge_sensitivity(claim: dict[str, Any],
       - {"kind": "cut_node", "node": id}: removing the node disconnects others (a broker)
       - {"kind": "same_group", "a": id, "b": id, "seeds"?: 5}: Louvain puts a and b together
         in most seeds
-      M is "degree", "weighted_degree", or "betweenness" (unweighted shortest paths, as Gephi
-      counts them; refused past 3,000 nodes). A node may be named by id or by a unique label.
+      M is "degree", "weighted_degree", "betweenness" (unweighted shortest paths, as Gephi
+      counts them; refused past 3,000 nodes), "effective_size", "constraint" (ranked lowest
+      first: a low constraint is the broker's position), or "brokerage" with "role" and
+      "group_column" (a Gould-Fernandez role from gephi_brokerage, or "total"; the count of
+      open two-step paths in that role). The last three are refused past 100,000 edges; a
+      node with no value (no ties, or no group) ranks below every node with one. A node may be
+      named by id or by a unique label.
     drop_weight_below: weight cuts to try, e.g. [2]. Omitted, and when weights vary, two cuts
       are tried: the ties at the lowest weight dropped, and the ties below the median dropped.
     uncertain: drop ties marked uncertain, as {"column": c, "values": [...]} (values matched
@@ -4882,8 +4887,10 @@ async def gephi_edge_sensitivity(claim: dict[str, Any],
     sentence to report. Values within floating-point rounding of each other count as tied. Pass the
     counts to gephi_claim_record under `numbers`, and say in its caveat where the claim breaks.
     """
+    group_column = (claim.get("group_column") if isinstance(claim, dict)
+                    and claim.get("metric") == "brokerage" else None) or None
     read = await _read_whole_graph(
-        "label", SENSITIVITY_MAX_EDGES,
+        str(group_column) if group_column else "label", SENSITIVITY_MAX_EDGES,
         "the graph has {total} edges and {read} were read; past {limit} edges this check "
         "refuses rather than measure part of the graph. Check the claim on a subgraph (an ego "
         "network or one component) in its own workspace.")
@@ -4893,7 +4900,9 @@ async def gephi_edge_sensitivity(claim: dict[str, Any],
         result = await asyncio.to_thread(
             edge_sensitivity_run, read["nodes"], read["edges"], claim,
             directed=read["directed"], drop_weight_below=drop_weight_below,
-            uncertain=uncertain, type_column=type_column)
+            uncertain=uncertain, type_column=type_column,
+            groups=({str(n["id"]): _column_value(n, str(group_column)) for n in read["nodes"]}
+                    if group_column else None))
     except SensitivityError as refused:
         return fmt({"success": False, "error": str(refused)})
     if read["mixed"]:

@@ -2,9 +2,9 @@
 
 ## Progress Summary
 - **Total Tasks**: 5
-- **Completed**: 3
-- **Remaining**: 2
-- **Progress**: 60%
+- **Completed**: 4
+- **Remaining**: 1
+- **Progress**: 80%
 
 ---
 
@@ -35,7 +35,7 @@ _Completed tasks are ticked in place below._
   - Whole-graph read, edge limit, optional column write with the overwrite guard, ledger entry
   - Requirements: [R3.1], [R3.2], [R3.3], [R3.4], [R4.5]
 
-- [ ] 4. Brokerage metrics in `gephi_edge_sensitivity`
+- [x] 4. Brokerage metrics in `gephi_edge_sensitivity`
   - Test first: tests/test_edge_sensitivity.py::test_r4_2_a_constraint_claim_ranks_lowest_first (fails: unknown metric)
   - effective_size and constraint metrics, role claims with a group column, the group column in the tool's read
   - Requirements: [R4.1], [R4.2], [R4.3]
