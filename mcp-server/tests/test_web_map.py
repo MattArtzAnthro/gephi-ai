@@ -441,3 +441,103 @@ def test_the_browser_tests_import_and_cover_the_page_criteria():
     page = web_map.render(web_map.select(graph, columns=["group"], anonymous=False),
                           title="t", caption="c", legend_svg=None)
     assert embedded(page)["shown"]["trimmed"] is True
+
+
+@pytest.mark.parametrize("package", ["claude-code", "gephi-network-analysis"])
+def test_r6_3_both_tool_references_document_every_parameter(package):
+    import inspect
+    from pathlib import Path
+
+    reference = (Path(__file__).resolve().parents[2] / "plugins" / package / "skills" / "gephi"
+                 / "references" / "tool-reference.md").read_text(encoding="utf-8")
+    section = reference.split("### gephi_export_web_map\n", 1)[1].split("\n### ", 1)[0]
+    params = next(line for line in section.splitlines() if line.startswith("- **Params**"))
+    for name in inspect.signature(gephi_mcp.gephi_export_web_map).parameters:
+        assert re.search(rf"\b{name}\??:", params), f"{name} missing from {package}'s Params"
+
+
+# ─── Boundaries the first mutation run found unguarded ───────────────────────
+
+def hand_graph(nodes, edges, **extra):
+    """A graph in parse_gexf's shape, built directly, without the counts parse_gexf adds."""
+    return {"nodes": nodes, "edges": edges, "attr_key": {}, **extra}
+
+
+def hand_node(key, x, y):
+    return {"key": key, "label": key.upper(), "x": x, "y": y, "size": 5.0, "color": "rgb(1,2,3)",
+            "attributes": {}}
+
+
+def test_node_keys_are_distinct_numbers_in_export_order(graph):
+    p = web_map.select(graph, columns=None, anonymous=False)
+    assert [n["k"] for n in p["nodes"]] == ["0", "1", "2"]
+
+
+def test_the_direction_of_the_graph_is_carried():
+    directed = parse_gexf(gexf(NODES, EDGES, directed=True), max_nodes=99)
+    assert web_map.select(directed, columns=None, anonymous=False)["directed"] is True
+    undirected = parse_gexf(gexf(NODES, EDGES), max_nodes=99)
+    assert web_map.select(undirected, columns=None, anonymous=False)["directed"] is False
+
+
+def test_two_nodes_at_one_point_are_refused_with_the_exact_reason():
+    graph = hand_graph([hand_node("a", 3, 3), hand_node("b", 3, 3)], [])
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.select(graph, columns=None, anonymous=False)
+    assert str(err.value) == ("Every node sits at the same position, so the map would be one dot. "
+                              "Run a layout first (gephi_run_layout).")
+
+
+def test_the_empty_graph_message_is_exact():
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.select(hand_graph([], []), columns=None, anonymous=False)
+    assert str(err.value) == "The graph is empty, so there is nothing to map."
+
+
+def test_the_unknown_column_message_lists_names_exactly(graph):
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.select(graph, columns=["nope", "also_nope"], anonymous=False)
+    assert str(err.value) == ("No node column named nope, also_nope. "
+                              "Node columns: group, notes.")
+
+
+def test_a_graph_without_columns_says_so_when_one_is_asked_for():
+    graph = hand_graph([hand_node("a", 0, 0), hand_node("b", 1, 1)], [])
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.select(graph, columns=["x"], anonymous=False)
+    assert str(err.value).endswith("Node columns: none.")
+
+
+def test_edge_colour_and_default_weight_and_dangling_edges():
+    nodes = [hand_node("a", 0, 0), hand_node("b", 1, 1)]
+    edges = [{"source": "a", "target": "b", "color": "rgb(9,8,7)"},
+             {"source": "a", "target": "gone", "size": 3.0, "color": None},
+             {"source": "gone", "target": "b", "size": 3.0, "color": None}]
+    p = web_map.select(hand_graph(nodes, edges), columns=None, anonymous=False)
+    assert p["edges"] == [{"s": "0", "t": "1", "w": 1.0, "c": "rgb(9,8,7)"}]
+
+
+def test_counts_default_to_what_is_shown_when_the_graph_does_not_give_them():
+    p = web_map.select(hand_graph([hand_node("a", 0, 0)], []), columns=None, anonymous=False)
+    assert p["shown"] == {"nodes": 1, "edges": 0, "total_nodes": 1, "total_edges": 0,
+                          "trimmed": False}
+
+
+def test_every_character_that_could_end_or_bend_the_script_is_escaped(graph):
+    tricky = "a<b>c&d\u2028e\u2029f"
+    graph["nodes"][0]["label"] = tricky
+    html = page(graph)
+    raw = html.split('id="map-data">', 1)[1].split("</script>", 1)[0]
+    for ch in ("<", ">", "&", "\u2028", "\u2029"):
+        assert ch not in raw, repr(ch)
+    assert any(n["l"] == tricky for n in embedded(html)["nodes"])
+
+
+def test_a_blank_title_falls_back_and_the_caption_message_is_exact(graph):
+    payload = web_map.select(graph, columns=None, anonymous=False)
+    assert embedded(web_map.render(payload, title="  ", caption="c", legend_svg=None)
+                    )["title"] == "Network map"
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.render(payload, title="t", caption="", legend_svg=None)
+    assert str(err.value) == ("A shared map needs a caption: what the nodes and ties are, the "
+                              "layout, and what colour and size encode.")
