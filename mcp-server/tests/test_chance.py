@@ -330,3 +330,309 @@ def test_a_numeric_column_is_described_as_values_not_labels():
     out = mix(graph(), {n: str(i) for i, n in enumerate(sorted(GROUPS))}, numeric=True)
     text = chance.sentence(out)
     assert "values" in text and "group labels" not in text
+
+
+# ─── Gaps mutation testing found ──────────────────────────────────────────────
+
+import warnings  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+
+def every_shuffle_by_networkx(g, values, numeric, permutations, seed):
+    """The chance values networkx gives for each shuffle mixing makes: same labels, same order."""
+    order = list(g)
+    if numeric:
+        base = np.array([float(values[n]) for n in order])
+    else:
+        names = sorted(set(values.values()))
+        base = np.array([names.index(values[n]) for n in order])
+    rows = chance.shuffled_labels(base, permutations, seed)
+    out = []
+    for row in rows:
+        h = g.copy()
+        if numeric:
+            nx.set_node_attributes(h, dict(zip(order, row.tolist(), strict=True)), "v")
+            out.append(nx.numeric_assortativity_coefficient(h, "v"))
+        else:
+            nx.set_node_attributes(h, {n: names[c] for n, c in zip(order, row, strict=True)}, "v")
+            out.append(nx.attribute_assortativity_coefficient(h, "v"))
+    return np.array(out)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("numeric", [False, True])
+def test_every_shuffled_value_is_what_networkx_gives_for_those_labels(directed, numeric):
+    rnd = random.Random(11)
+    g = random_graph(30, 90, seed=12, directed=directed)
+    values = {n: str(rnd.randrange(18, 80)) if numeric else rnd.choice("ABC") for n in g}
+    out = mix(g, values, numeric=numeric, permutations=100, seed=13)
+    expected = every_shuffle_by_networkx(g, values, numeric, 100, 13)
+    entry = out["chance"]["assortativity"]
+    assert entry["observed"] == out["observed"]["assortativity"]
+    assert entry["mean"] == pytest.approx(expected.mean(), abs=1e-9)
+    assert entry["low"] == pytest.approx(np.percentile(expected, 2.5), abs=1e-9)
+    assert entry["high"] == pytest.approx(np.percentile(expected, 97.5), abs=1e-9)
+
+
+def test_shuffles_made_in_small_batches_are_the_same_shuffles(monkeypatch):
+    whole = mix(graph(), GROUPS, permutations=100, seed=4)
+    monkeypatch.setattr(chance, "_BATCH_CELLS", 20)
+    assert mix(graph(), GROUPS, permutations=100, seed=4) == whole
+    rows = list(chance._shuffles(np.arange(6), 100, np.random.default_rng(1), batch=7))
+    assert sum(len(r) for r in rows) == 100 and max(len(r) for r in rows) == 7
+
+
+def test_the_same_seed_shuffles_the_same_way():
+    codes = [0, 0, 1, 1, 2, 2]
+    assert (chance.shuffled_labels(codes, 100, 5) == chance.shuffled_labels(codes, 100, 5)).all()
+
+
+def test_ties_only_between_groups_are_far_from_chance_on_both_sides():
+    pairs = [(f"x{i}", f"y{j}") for i in range(10) for j in range(10) if (i + j) % 2]
+    g = graph(pairs)
+    out = mix(g, {n: n[0] for n in g})
+    assert out["observed"]["ei"] == 1.0
+    assert out["chance"]["ei"]["share"] == pytest.approx(1 / 1001)
+    assert out["chance"]["assortativity"]["share"] == pytest.approx(1 / 1001)
+    ages = {n: str(int(n[1:]) + (1 if n[0] == "x" else 90)) for n in g}
+    numeric = mix(g, ages, numeric=True)
+    assert numeric["observed"]["assortativity"] < -0.9
+    assert numeric["chance"]["assortativity"]["share"] == pytest.approx(1 / 1001)
+
+
+def test_a_group_whose_members_have_no_ties_leaves_assortativity_undefined():
+    g = graph([("a", "b"), ("b", "c")], nodes=["a", "b", "c", "d", "e"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = mix(g, {"a": "X", "b": "X", "c": "X", "d": "Y", "e": "Y"})
+    assert out["observed"] == {"ei": -1.0, "assortativity": None}
+    assert out["chance"]["assortativity"] == {"observed": None, "mean": None, "low": None,
+                                              "high": None, "share": None}
+    assert out["groups"]["Y"] == {"size": 2, "internal": 0, "external": 0, "ei": None}
+
+
+def test_group_sizes_are_counted_per_group():
+    groups = mix(graph(), {**GROUPS, "c": "Y"})["groups"]
+    assert groups["X"]["size"] == 2 and groups["Y"]["size"] == 4
+
+
+def test_a_valued_node_with_no_ties_last_in_order_is_measured_like_networkx():
+    g = graph(TRIANGLES, nodes=sorted(GROUPS) + ["z"])
+    values = {**GROUPS, "z": "Y"}
+    nx.set_node_attributes(g, values, "group")
+    out = mix(g, values)
+    assert out["observed"]["assortativity"] == pytest.approx(
+        nx.attribute_assortativity_coefficient(g, "group"), abs=1e-9)
+
+
+def test_a_blank_value_is_left_out_like_a_missing_one():
+    g = graph(TRIANGLES + [("a", "g"), ("g", "f")])
+    out = mix(g, {**GROUPS, "g": "   "})
+    assert out["left_out"] == {"nodes": 1, "ties": 2}
+
+
+def test_one_tie_is_enough_and_none_is_refused_exactly():
+    out = mix(graph([("a", "b")]), {"a": "X", "b": "Y"})
+    assert out["observed"]["ei"] == 1.0
+    assert out["graph"] == {"nodes": 2, "ties": 1, "directed": False}
+    with pytest.raises(chance.ChanceError) as refused:
+        mix(graph([("a", "b")], nodes=["a", "b", "c"]), {"a": "X", "c": "Y"})
+    assert str(refused.value) == "No tie joins two nodes that have a value in the column."
+
+
+def test_the_refusals_read_exactly():
+    cases = [
+        (lambda: mix(graph(), {}),
+         "No node has a value in the column. Check the column name with gephi_get_columns."),
+        (lambda: mix(graph(), {**GROUPS, "a": "north"}, numeric=True),
+         "The column holds values that are not numbers (e.g. 'north'); measure it as "
+         "categories (numeric=false)."),
+        (lambda: mix(graph(), dict.fromkeys(GROUPS, "X")),
+         "The column has one group among the measured nodes, so mixing between groups is "
+         "undefined."),
+        (lambda: mix(graph(), dict.fromkeys(GROUPS, "4"), numeric=True),
+         "The column has one distinct number among the measured nodes, so assortativity is "
+         "undefined."),
+        (lambda: mix(graph(), GROUPS, permutations=50),
+         "permutations must be between 100 and 10,000."),
+        (lambda: chance.structure(ring_lattice(), rewirings=10, seed=1),
+         "rewirings must be between 20 and 1,000."),
+        (lambda: chance.structure(graph([("a", "b")]), rewirings=20, seed=1),
+         "This graph cannot be rewired while keeping every degree (too few edges, or too "
+         "dense), so there is no comparison to make."),
+    ]
+    for call, message in cases:
+        with pytest.raises(chance.ChanceError) as refused:
+            call()
+        assert str(refused.value) == message
+
+
+def test_every_self_loop_is_counted():
+    _, set_aside = chance.simple_graph(["a", "b"], edges([("a", "a"), ("b", "b"), ("a", "b")]),
+                                       False)
+    assert set_aside == {"self_loops": 2, "repeated_ties": 0}
+
+
+def test_a_drawn_seed_fits_in_31_bits_and_varies():
+    seeds = [chance.draw_seed(None) for _ in range(200)]
+    assert all(0 <= s < 2**31 for s in seeds)
+    assert max(seeds) >= 2**24 and len(set(seeds)) > 190
+
+
+# The share: k counts chance values at least as extreme, and the share is (k + 1) / (n + 1).
+
+def test_the_one_sided_share_counts_values_at_least_as_large():
+    entry = chance.entry(3.0, np.array([0.0, 1, 2, 3, 4]), two_sided=False)
+    assert entry["share"] == pytest.approx(3 / 6)
+
+
+def test_the_two_sided_share_counts_values_at_least_as_far_from_the_mean():
+    entry = chance.entry(3.0, np.array([0.0, 1, 2, 3, 4]), two_sided=True)
+    assert entry["mean"] == 2.0 and entry["share"] == pytest.approx(5 / 6)
+
+
+def test_a_value_equal_but_for_rounding_counts_as_equal():
+    one = chance.entry(0.3, np.array([0.1 + 0.2, 0.0]), two_sided=False)
+    assert one["share"] == pytest.approx(2 / 3)
+    two = chance.entry(0.3, np.array([0.0, 0.1 + 0.2, -0.1 - 0.2]), two_sided=True)
+    assert two["share"] == pytest.approx(3 / 4)
+
+
+def test_low_and_high_are_the_2_5th_and_97_5th_percentiles():
+    entry = chance.entry(50.0, np.arange(101, dtype=float), two_sided=False)
+    assert entry["low"] == pytest.approx(2.5) and entry["high"] == pytest.approx(97.5)
+
+
+def test_one_chance_value_is_enough_for_an_entry():
+    assert chance.entry(1.0, np.array([0.0]), two_sided=False)["share"] == pytest.approx(0.5)
+
+
+def test_an_undefined_observation_or_no_finite_chance_value_gives_an_empty_entry():
+    empty = {"observed": None, "mean": None, "low": None, "high": None, "share": None}
+    assert chance.entry(float("nan"), np.array([0.1, 0.2]), two_sided=True) == empty
+    assert chance.entry(0.1, np.array([np.nan, np.nan]), two_sided=True) == empty
+
+
+def test_the_numeric_kernel_is_pearson_per_row_and_nan_where_nothing_varies():
+    rows = np.array([[1.0, 2, 3, 4], [0.01, 0.02, 0.04, 0.03], [5.0, 5, 5, 5]])
+    x, y = np.array([0, 1, 2, 0]), np.array([1, 2, 3, 3])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a constant row is NaN by rule, not by dividing by 0
+        got = chance._numeric_r(rows, x, y)
+    for row, value in zip(rows[:2], got[:2], strict=True):
+        assert value == pytest.approx(np.corrcoef(row[x], row[y])[0, 1], abs=1e-12)
+    assert np.isnan(got[2])
+
+
+# Rewiring
+
+def test_directed_rewiring_moves_ties_and_repeats_with_its_seed():
+    g = random_graph(30, 90, seed=14, directed=True)
+    first = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=15)]
+    again = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=15)]
+    assert first == again
+    assert all(len(set(edges_) & set(g.edges())) < 0.7 * g.number_of_edges() for edges_ in first)
+
+
+def test_an_integer_seed_and_a_generator_seeded_with_it_rewire_alike():
+    g = ring_lattice()
+    by_int = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=16)]
+    by_rng = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=random.Random(16))]
+    assert by_int == by_rng
+
+
+def test_the_first_rewired_graph_comes_after_the_burn_in():
+    g = ring_lattice()
+    first = next(iter(chance.rewired(g, 1, seed=17)))
+    kept = len(set(map(frozenset, first.edges())) & set(map(frozenset, g.edges())))
+    assert kept < 0.5 * g.number_of_edges()
+
+
+def test_two_ties_can_be_rewired():
+    out = chance.structure(graph([("a", "b"), ("c", "d")]), rewirings=20, seed=1)
+    assert out["graph"] == {"nodes": 4, "ties": 2, "directed": False}
+
+
+def test_the_structure_share_is_one_sided():
+    rnd = random.Random(18)
+    pairs = {(f"a{rnd.randrange(20)}", f"b{rnd.randrange(20)}") for _ in range(80)}
+    out = chance.structure(graph(sorted(pairs)), rewirings=50, seed=19)
+    assert out["observed"]["clustering"] == 0.0
+    assert out["chance"]["clustering"]["share"] == 1.0
+
+
+# The sentence, word for word
+
+def test_the_mixing_sentence_reads_exactly():
+    text = chance.sentence(mixing_result(1 / 1001))
+    assert text == (
+        "E-I index -0.42 (ties mostly inside groups). With the group labels shuffled 1,000 "
+        "times, 95% of values fell between -0.11 and 0.09, and 0 of 1,000 were as far from their "
+        "mean (share 0.001), so a value like this is unlikely from chance alone. Assortativity "
+        "0.30 (like tends to tie to like). With the group labels shuffled 1,000 times, 95% of "
+        "values fell between -0.11 and 0.09, and 0 of 1,000 were as far from their mean (share "
+        "0.001), so a value like this is unlikely from chance alone.")
+
+
+def test_the_within_chance_sentence_reads_exactly():
+    result = mixing_result(95 / 1001, observed=0.25)
+    result["chance"].pop("assortativity")
+    assert chance.sentence(result) == (
+        "E-I index 0.25 (ties mostly between groups) is within what shuffled labels produce: "
+        "with the group labels shuffled 1,000 times, 95% of values fell between -0.11 and 0.09, "
+        "and 94 of 1,000 were as far from their mean (share 0.095).")
+
+
+def test_the_numeric_and_structure_sentences_read_exactly():
+    numeric = {"permutations": 100, "observed": {"assortativity": -0.5},
+               "chance": {"assortativity": chance_entry(-0.5, 0.5)}}
+    assert chance.sentence(numeric) == (
+        "Assortativity -0.50 (ties tend to join unlike nodes) is within what shuffled values "
+        "produce: with the column's values shuffled across the nodes 100 times, 95% of values "
+        "fell between -0.11 and 0.09, and 49 of 100 were as far from their mean (share 0.500).")
+    structure = {"rewirings": 100, "observed": {"clustering": 0.2},
+                 "chance": {"clustering": chance_entry(0.2, 0.5)}}
+    assert chance.sentence(structure) == (
+        "Average clustering 0.20 is within what rewiring that keeps every degree produces: in "
+        "100 rewired graphs that keep every node's degree, 95% of values fell between -0.11 and "
+        "0.09, and 49 of 100 were as high (share 0.500).")
+
+
+@pytest.mark.parametrize(("measure", "value", "gloss"), [
+    ("ei", -0.1, "ties mostly inside groups"), ("ei", 0.1, "ties mostly between groups"),
+    ("ei", 0.0, "as many ties between groups as inside them"),
+    ("assortativity", 0.1, "like tends to tie to like"),
+    ("assortativity", -0.1, "ties tend to join unlike nodes"),
+    ("assortativity", 0.0, "no tendency either way"),
+    ("ei", -0.5, "ties mostly inside groups"), ("ei", 0.5, "ties mostly between groups"),
+    ("assortativity", 0.5, "like tends to tie to like"),
+    ("assortativity", -0.5, "ties tend to join unlike nodes"),
+    ("clustering", 0.5, ""), ("modularity", 0.5, "")])
+def test_each_measure_is_glossed_by_its_sign(measure, value, gloss):
+    assert chance._gloss(measure, value) == gloss
+
+
+def test_an_undefined_measure_does_not_hide_the_ones_after_it():
+    result = mixing_result(0.01)
+    result["chance"] = {"assortativity": dict.fromkeys(chance_entry(0, 0), None),
+                        "ei": chance_entry(-0.42, 0.01)}
+    text = chance.sentence(result)
+    assert text.startswith("Assortativity is undefined for this graph. E-I index -0.42")
+
+
+def test_the_count_in_the_sentence_is_recovered_from_the_share_exactly():
+    result = mixing_result(501 / 1001)
+    result["chance"].pop("assortativity")
+    assert "500 of 1,000 were as far" in chance.sentence(result)
+
+
+def test_the_modularity_share_is_one_sided(monkeypatch):
+    calls = iter(range(10_000))
+
+    def rising(g, rng):
+        return next(calls) / 100  # the observed graph scores lowest, every rewiring above it
+
+    monkeypatch.setattr(chance, "_modularity", rising)
+    out = chance.structure(ring_lattice(), rewirings=20, seed=1)
+    assert out["chance"]["modularity"]["share"] == 1.0

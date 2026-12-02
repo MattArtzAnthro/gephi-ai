@@ -144,8 +144,9 @@ def _numeric_r(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     a = a - a.mean(axis=1, keepdims=True)
     b = b - b.mean(axis=1, keepdims=True)
     denom = np.sqrt((a * a).sum(axis=1) * (b * b).sum(axis=1))
-    with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(denom > 0, (a * b).sum(axis=1) / np.where(denom > 0, denom, 1), np.nan)
+    # A row whose values do not vary at either end has no correlation: NaN, not a division by 0.
+    return np.divide((a * b).sum(axis=1), denom, out=np.full(len(denom), np.nan),
+                     where=denom > 0)
 
 
 def _valued(g: nx.Graph, values: dict[str, Any], numeric: bool) -> dict[str, Any]:
