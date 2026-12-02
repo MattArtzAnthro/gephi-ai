@@ -727,3 +727,21 @@ def test_a_number_that_is_not_finite_is_left_out_like_a_missing_value():
     out = chance.mixing(g, values, numeric=True, permutations=200, seed=37)
     assert out["left_out"]["nodes"] == 2
     assert out["observed"]["assortativity"] is not None
+
+
+def test_r3_4_clustering_reads_ties_not_their_weights():
+    """Spec: specs/against-chance (R3.4). Clustering counts triangles, so a tie's weight must
+    not change it."""
+    g = nx.Graph()
+    g.add_weighted_edges_from([("a", "b", 5.0), ("b", "c", 0.5), ("a", "c", 2.0),
+                               ("c", "d", 9.0), ("d", "e", 1.0)])
+    assert chance._clustering(g) == pytest.approx(nx.average_clustering(g), abs=1e-12)
+
+
+def test_r5_1_the_sentence_counts_rewired_graphs_left_out_as_rewired_graphs():
+    result = {"rewirings": 100, "observed": {"clustering": 0.5},
+              "chance": {"clustering": {"observed": 0.5, "mean": 0.2, "low": 0.1, "high": 0.3,
+                                        "share": 1 / 91, "compared": 90}}}
+    text = chance.sentence(result)
+    assert "0 of 90 were as high" in text
+    assert "10 rewired graphs where it was undefined were left out" in text
