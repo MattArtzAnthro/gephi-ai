@@ -535,6 +535,35 @@ def test_directed_rewiring_moves_ties_and_repeats_with_its_seed():
     assert all(len(set(edges_) & set(g.edges())) < 0.7 * g.number_of_edges() for edges_ in first)
 
 
+def test_undirected_rewiring_moves_ties_and_repeats_with_its_seed():
+    g = random_graph(30, 90, seed=14)
+    first = [sorted(map(sorted, h.edges())) for h in chance.rewired(g, 3, seed=15)]
+    again = [sorted(map(sorted, h.edges())) for h in chance.rewired(g, 3, seed=15)]
+    assert first == again
+    before = set(map(frozenset, g.edges()))
+    assert all(len({frozenset(e) for e in edges_} & before) < 0.7 * g.number_of_edges()
+               for edges_ in first)
+    assert first[0] != first[1] != first[2]
+
+
+def test_rewired_graphs_keep_isolates_and_every_node():
+    g = random_graph(30, 60, seed=20)
+    g.add_node("alone")
+    for h in chance.rewired(g, 5, seed=21):
+        assert set(h) == set(g) and h.degree("alone") == 0
+
+
+@pytest.mark.parametrize("seed", [22, 23])
+def test_clustering_equals_networkx_with_isolates_and_leaves(seed):
+    g = random_graph(60, 150, seed=seed)
+    g.add_edge("leaf", "n0")
+    g.add_node("alone")
+    assert chance._clustering(g) == pytest.approx(nx.average_clustering(g), abs=1e-12)
+    d = random_graph(40, 120, seed=seed, directed=True)
+    assert chance._clustering(d) == pytest.approx(nx.average_clustering(d), abs=1e-12)
+    assert chance._clustering(graph([("a", "b"), ("b", "c"), ("a", "c")])) == 1.0
+
+
 def test_an_integer_seed_and_a_generator_seeded_with_it_rewire_alike():
     g = ring_lattice()
     by_int = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=16)]

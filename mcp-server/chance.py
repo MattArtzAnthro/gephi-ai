@@ -257,26 +257,98 @@ def rewired(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[nx.G
     self-loop or a repeated tie, so every graph stays simple.
     """
     rng = seed if isinstance(seed, random.Random) else random.Random(seed)
+    if g.is_directed():
+        yield from _rewired_directed(g, count, rng)
+        return
+    edges = g.number_of_edges()
+    chain = _Chain(g)
+    chain.swap(BURN_IN_PER_EDGE * edges, rng)
+    for _ in range(count):
+        yield chain.graph()
+        chain.swap(BETWEEN_PER_EDGE * edges, rng)
+
+
+def _rewired_directed(g: nx.Graph, count: int, rng: random.Random) -> Iterator[nx.Graph]:
     edges = g.number_of_edges()
     h = g.copy()
     try:
-        _swap(h, BURN_IN_PER_EDGE * edges, rng)
+        nx.directed_edge_swap(h, nswap=BURN_IN_PER_EDGE * edges,
+                              max_tries=100 * BURN_IN_PER_EDGE * edges, seed=rng)
         for _ in range(count):
             yield h.copy()
-            _swap(h, BETWEEN_PER_EDGE * edges, rng)
+            nx.directed_edge_swap(h, nswap=BETWEEN_PER_EDGE * edges,
+                                  max_tries=100 * BETWEEN_PER_EDGE * edges, seed=rng)
     except (nx.NetworkXError, nx.NetworkXAlgorithmError) as exc:
         raise ChanceError(_UNREWIRABLE) from exc
 
 
-def _swap(h: nx.Graph, swaps: int, rng: random.Random) -> None:
-    if h.is_directed():
-        nx.directed_edge_swap(h, nswap=swaps, max_tries=100 * swaps, seed=rng)
-    else:
-        nx.double_edge_swap(h, nswap=swaps, max_tries=100 * swaps, seed=rng)
+class _Chain:
+    """An undirected graph as a list of ties between numbered nodes, for fast double-edge swaps.
+
+    The move is networkx's double_edge_swap: a uniformly drawn tie u-v and a uniformly drawn tie
+    x-y, each read in a random direction, become u-x and v-y unless that makes a self-loop or a
+    repeated tie. networkx spends most of its time keeping a degree table and the graph's
+    dictionaries; here a swap touches one list and four sets.
+    """
+
+    def __init__(self, g: nx.Graph) -> None:
+        self.nodes = list(g)
+        number = {n: i for i, n in enumerate(self.nodes)}
+        self.ties = [(number[a], number[b]) for a, b in g.edges()]
+        self.adjacent: list[set[int]] = [set() for _ in self.nodes]
+        for a, b in self.ties:
+            self.adjacent[a].add(b)
+            self.adjacent[b].add(a)
+
+    def swap(self, swaps: int, rng: random.Random) -> None:
+        ties, adjacent, m = self.ties, self.adjacent, len(self.ties)
+        tries = 0
+        done = 0
+        while done < swaps:
+            if tries >= 100 * swaps:
+                raise ChanceError(_UNREWIRABLE)
+            tries += 1
+            i, j = rng.randrange(m), rng.randrange(m)
+            u, v = ties[i]
+            x, y = ties[j]
+            if rng.random() < 0.5:
+                u, v = v, u
+            if rng.random() < 0.5:
+                x, y = y, x
+            # u == x or v == y would make a self-loop; a tie already there would repeat. Two
+            # draws of one tie always fail one of these, so they need no test of their own.
+            if u == x or v == y or x in adjacent[u] or y in adjacent[v]:
+                continue
+            adjacent[u].remove(v)
+            adjacent[v].remove(u)
+            adjacent[x].remove(y)
+            adjacent[y].remove(x)
+            adjacent[u].add(x)
+            adjacent[x].add(u)
+            adjacent[v].add(y)
+            adjacent[y].add(v)
+            ties[i], ties[j] = (u, x), (v, y)
+            done += 1
+
+    def graph(self) -> nx.Graph:
+        h = nx.Graph()
+        h.add_nodes_from(self.nodes)
+        h.add_edges_from((self.nodes[a], self.nodes[b]) for a, b in self.ties)
+        return h
 
 
 def _clustering(g: nx.Graph) -> float:
-    return float(nx.average_clustering(g))
+    """Average clustering over every node, 0 for a node with fewer than two ties, as networkx's
+    average_clustering counts it. Undirected graphs use sparse matrices: twice a node's triangles
+    is the sum of its row of (A @ A) * A."""
+    if g.is_directed():
+        return float(nx.average_clustering(g))
+    a = nx.to_scipy_sparse_array(g, weight=None, dtype=float, format="csr")
+    degree = np.asarray(a.sum(axis=1)).ravel()
+    closed = np.asarray((a @ a).multiply(a).sum(axis=1)).ravel()
+    pairs = degree * (degree - 1)
+    local = np.divide(closed, pairs, out=np.zeros_like(closed), where=pairs > 0)
+    return float(local.mean())
 
 
 def _modularity(g: nx.Graph, rng: random.Random) -> float:
