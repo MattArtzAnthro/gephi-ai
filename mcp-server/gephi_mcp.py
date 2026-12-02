@@ -3234,6 +3234,13 @@ async def gephi_set_preview_settings(settings: dict[str, Any]) -> str:
             f"only {applied} of {len(settings)} properties matched — check the "
             "property names against gephi_get_preview_settings (unknown names are "
             "silently ignored)")
+    coloured = [i["column"] for i in LEDGER.legend_items() if i["channel"] == "edge colour"]
+    if (result.get("success") and coloured and "edge.color" in settings
+            and settings["edge.color"] != "original"):
+        result["edge_colour_note"] = (
+            f"Edges were coloured by {', '.join(map(str, coloured))}, and edge.color "
+            f"{settings['edge.color']!r} draws over those colours in every export, so the legend "
+            "leaves their key out. Set edge.color back to \"original\" to show them.")
     return fmt(result)
 
 
@@ -3617,7 +3624,8 @@ async def gephi_export_png(file: str, width: int = 1920, height: int = 1080) -> 
     gephi_color_by_partition; (3) call gephi_set_preview_settings with
     {"edge.color": "#D0D0D0", "edge.opacity": 90, "edge.thickness": 1.0,
     "edge.curved": false, "node.opacity": 100, "node.border.width": 0.3,
-    "arrow.size": 0}, light neutral edges so the groups read first. Then export, look
+    "arrow.size": 0}, light neutral edges so the groups read first (leave out edge.color if
+    edges were coloured by a column, which needs it "original"). Then export, look
     at the image, and fix what is unreadable before declaring done.
     """
     if (problem := _make_output_folder(file)):

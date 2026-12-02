@@ -49,7 +49,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   swatches read back from the edges, and edge width as thin and thick lines on the weights.
   Gephi's exports blend each edge's colour from its two nodes unless the preview setting
   `edge.color` is `original`, so `gephi_color_edges_by_partition` now sets it (and says so in
-  `preview_note`), and a legend or figure keys edge colours only while it holds. A
+  `preview_note`), and a legend or figure keys edge colours only while it holds;
+  `gephi_set_preview_settings` adds `edge_colour_note` when a later setting (such as the usual grey
+  edges) would paint over them. A
   shared map (`gephi_export_web_map`) keeps an edge-colour key out and says why, since it would
   name an edge column's values.
 - `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.

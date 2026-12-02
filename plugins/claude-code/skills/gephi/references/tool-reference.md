@@ -651,7 +651,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_set_preview_settings
 - **Method**: POST `/preview/settings`
 - **Params**: `{settings: {property: value}}`
-- **Light-background edge default**: `{"edge.color": "#D0D0D0", "edge.opacity": 90, "edge.thickness": 1.0, "edge.curved": false}`. Label settings change labels only; they never reset edge values.
+- **Light-background edge default**: `{"edge.color": "#D0D0D0", "edge.opacity": 90, "edge.thickness": 1.0, "edge.curved": false}`. When edges are coloured by a column (`gephi_color_edges_by_partition`), leave `edge.color` out: it must stay `"original"` or the grey paints over the edge colours and the legend drops their key. `gephi_set_preview_settings` adds `edge_colour_note` when a setting does that. Label settings change labels only; they never reset edge values.
 - **Common properties**:
   - `"node.label.show"`: true/false
   - `"edge.thickness"`: float

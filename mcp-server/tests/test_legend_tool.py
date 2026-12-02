@@ -444,3 +444,30 @@ async def test_colouring_edges_says_so_when_the_export_setting_could_not_be_chan
     out = json.loads(await gephi_mcp.gephi_color_edges_by_partition(column="type"))
 
     assert "failed" in out["preview_note"] and "gephi_set_preview_settings" in out["preview_note"]
+
+
+async def test_overriding_edge_colour_after_colouring_edges_by_a_column_is_flagged(rec):
+    """Grey edges are the usual export advice; after edges are coloured by a column, that
+    setting hides the colours and the legend drops their key, so the reply says so."""
+    gephi_mcp.LEDGER.record("color_edges_by_partition", column="type")
+    rec.responses = [{"success": True, "properties_set": 1}]
+
+    out = json.loads(await gephi_mcp.gephi_set_preview_settings(
+        settings={"edge.color": "#D0D0D0"}))
+
+    assert "type" in out["edge_colour_note"] and "original" in out["edge_colour_note"]
+
+
+@pytest.mark.parametrize("settings, mapped", [
+    ({"edge.color": "#D0D0D0"}, False),
+    ({"edge.color": "original"}, True),
+    ({"edge.opacity": 90}, True),
+])
+async def test_edge_colour_settings_that_hide_nothing_are_not_flagged(rec, settings, mapped):
+    if mapped:
+        gephi_mcp.LEDGER.record("color_edges_by_partition", column="type")
+    rec.responses = [{"success": True, "properties_set": 1}]
+
+    out = json.loads(await gephi_mcp.gephi_set_preview_settings(settings=settings))
+
+    assert "edge_colour_note" not in out
