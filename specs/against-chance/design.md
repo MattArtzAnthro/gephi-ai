@@ -11,8 +11,13 @@ Two read-only tools, computed in the server from one read of the whole graph:
   compared with graphs rewired so that every node keeps its degree [R3].
 
 A new module, `chance.py`, holds the statistics, so they can be tested without Gephi. It uses
-networkx for the graph, the rewiring, clustering and Louvain, and numpy for the label shuffles. Both
-are already runtime dependencies. The tools reuse the whole-graph read that
+networkx for the graph and as the reference, numpy for the label shuffles, and scipy's sparse
+matrices for clustering and numeric assortativity. All three are already runtime dependencies.
+Louvain is networkx's, run on numbered nodes in lists instead of networkx's graph objects; the
+tests hold it to networkx for the same seed (the same communities, the same modularity within
+1e-9, the same draws from the random generator). The rewiring chain is described below. The
+mixing comparison reads nodes and ties in the graph's own order, never a set's, so a seed gives
+the same result in every Python process. The tools reuse the whole-graph read that
 `gephi_edge_sensitivity` already performs. That read moves into a shared helper,
 `_read_whole_graph`, so the refusal of a partial read [R4.2] is written once.
 

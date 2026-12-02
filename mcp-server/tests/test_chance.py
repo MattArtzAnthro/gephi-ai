@@ -149,6 +149,43 @@ def test_r2_5_the_same_seed_gives_the_same_numbers_and_a_drawn_seed_is_reported(
     assert mix(graph(), GROUPS, seed=drawn["seed"]) == drawn
 
 
+_SEEDED_RUN = """
+import json, random, sys
+sys.path.insert(0, ".")
+import networkx as nx
+import chance
+rnd = random.Random(1)
+g = nx.Graph()
+g.add_nodes_from(f"n{i}" for i in range(60))
+while g.number_of_edges() < 400:
+    a, b = rnd.randrange(60), rnd.randrange(60)
+    if a != b:
+        g.add_edge(f"n{a}", f"n{b}")
+values = {f"n{i}": "AB"[i % 2] for i in range(0, 60, 3)}  # under half the nodes have a value
+print(json.dumps(chance.mixing(g, values, numeric=False, permutations=100, seed=3)))
+"""
+
+
+def test_r2_5_the_same_seed_gives_the_same_numbers_in_another_python_process():
+    # Text hashes differ from one Python process to the next, so an order taken from a set of
+    # node ids differs too. The shuffles must follow the graph's order, not a set's.
+    import json
+    import os
+    import subprocess  # nosec B404 - runs this interpreter on the text above
+    import sys
+    from pathlib import Path
+
+    def run(hash_seed):
+        done = subprocess.run(  # nosec B603
+            [sys.executable, "-c", _SEEDED_RUN], cwd=Path(chance.__file__).parent, check=True,
+            capture_output=True, text=True, env={**os.environ, "PYTHONHASHSEED": hash_seed})
+        return json.loads(done.stdout)
+
+    first = run("1")
+    assert first["left_out"]["nodes"] == 40
+    assert run("2") == first == run("3")
+
+
 # ─── R4.3: what is set aside ──────────────────────────────────────────────────
 
 def test_r4_3_self_loops_and_repeated_ties_are_set_aside_and_counted():
@@ -566,6 +603,16 @@ def test_clustering_equals_networkx_with_isolates_and_leaves(seed):
     assert chance._clustering(graph([("a", "b"), ("b", "c"), ("a", "c")])) == 1.0
 
 
+@pytest.mark.parametrize("seed", [24, 25, 26])
+def test_directed_clustering_equals_networkx_with_two_way_ties_isolates_and_leaves(seed):
+    d = random_graph(50, 300, seed=seed, directed=True)
+    d.add_edges_from([("n0", "n1"), ("n1", "n0"), ("n1", "n2"), ("n2", "n1"), ("n0", "n2"),
+                      ("leaf", "n0"), ("n3", "tip"), ("pair", "mate"), ("mate", "pair")])
+    d.add_node("alone")
+    assert any(d.has_edge(b, a) for a, b in d.edges())
+    assert chance._clustering(d) == pytest.approx(nx.average_clustering(d), abs=1e-12)
+
+
 def test_an_integer_seed_and_a_generator_seeded_with_it_rewire_alike():
     g = ring_lattice()
     by_int = [sorted(h.edges()) for h in chance.rewired(g, 3, seed=16)]
@@ -745,3 +792,66 @@ def test_r5_1_the_sentence_counts_rewired_graphs_left_out_as_rewired_graphs():
     text = chance.sentence(result)
     assert "0 of 90 were as high" in text
     assert "10 rewired graphs where it was undefined were left out" in text
+
+
+# Louvain: the communities, the modularity and the random draws are networkx's for the seed
+
+def planted_groups(groups, size, inside, between, seed, directed=False):
+    """Dense groups with a few ties between them, so Louvain merges over several levels."""
+    rnd = random.Random(seed)
+    names = [f"n{i}" for i in range(groups * size)]
+    pairs = []
+    for i, a in enumerate(names):
+        for j, b in enumerate(names):
+            if i != j and (directed or i < j):
+                p = inside if i // size == j // size else between
+                if rnd.random() < p:
+                    pairs.append((a, b))
+    return graph(pairs, nodes=names, directed=directed)
+
+
+def louvain_cases(directed):
+    yield random_graph(60, 150, seed=30, directed=directed)            # sparse, with isolates
+    yield random_graph(40, 400, seed=31, directed=directed)            # dense
+    yield random_graph(300, 900, seed=32, directed=directed)
+    yield planted_groups(6, 12, 0.6, 0.02, seed=33, directed=directed)
+    yield planted_groups(12, 8, 0.8, 0.01, seed=34, directed=directed)
+    yield graph([("a", "b")], nodes=["a", "b", "alone"], directed=directed)
+    weighted = planted_groups(5, 10, 0.5, 0.05, seed=35, directed=directed)
+    rnd = random.Random(36)
+    for _, _, data in weighted.edges(data=True):
+        data["weight"] = rnd.randrange(1, 6)
+    yield weighted
+    looped = random_graph(50, 140, seed=37, directed=directed)
+    looped.add_edge("n1", "n1")
+    looped.add_edge("n7", "n7", weight=3)
+    yield looped
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_modularity_is_networkx_louvain_modularity_and_draws_for_the_same_seed(directed):
+    for case, g in enumerate(louvain_cases(directed)):
+        for seed in range(6):
+            mine, reference = random.Random(seed), random.Random(seed)
+            expected = nx.community.modularity(
+                g, nx.community.louvain_communities(g, seed=reference))
+            assert chance._modularity(g, mine) == pytest.approx(expected, abs=1e-9), (case, seed)
+            assert mine.getstate() == reference.getstate(), (case, seed)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_louvain_finds_the_communities_networkx_finds_for_the_same_seed(directed):
+    for case, g in enumerate(louvain_cases(directed)):
+        for seed in range(6):
+            expected = nx.community.louvain_communities(g, seed=random.Random(seed))
+            found = chance._louvain(g, random.Random(seed))
+            assert sorted(map(sorted, found)) == sorted(map(sorted, expected)), (case, seed)
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_modularity_of_a_graph_with_no_ties_is_zero_and_draws_nothing(directed):
+    g = graph([], nodes=["a", "b", "c"], directed=directed)
+    rng = random.Random(1)
+    before = rng.getstate()
+    assert chance._modularity(g, rng) == 0
+    assert rng.getstate() == before

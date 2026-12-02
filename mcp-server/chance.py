@@ -24,6 +24,7 @@ from typing import Any
 
 import networkx as nx
 import numpy as np
+from scipy import sparse
 
 #: Label shuffles for a mixing comparison, and the range a caller may ask for.
 PERMUTATIONS = 1000
@@ -116,39 +117,53 @@ def _shuffles(codes: np.ndarray, permutations: int, rng: np.random.Generator, *,
         done += size
 
 
-def _ei(labels: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """E-I index per row of labels."""
-    internal = (labels[:, u] == labels[:, v]).sum(axis=1)
-    return (u.size - 2 * internal) / u.size
+def _internal(labels: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Ties whose two ends carry the same label, per row of labels. Reading every tie's two
+    labels is most of a categorical comparison's time, so it is done once for both measures."""
+    return np.count_nonzero(labels[:, u] == labels[:, v], axis=1)
 
 
-def _categorical_r(labels: np.ndarray, u: np.ndarray, v: np.ndarray, out_deg: np.ndarray,
+def _ei(internal: np.ndarray, ties: int) -> np.ndarray:
+    """E-I index from each row's count of internal ties."""
+    return (ties - 2 * internal) / ties
+
+
+def _categorical_r(labels: np.ndarray, internal: np.ndarray, ties: int, out_deg: np.ndarray,
                    in_deg: np.ndarray, groups: int) -> np.ndarray:
-    """Newman's categorical assortativity per row of labels.
+    """Newman's categorical assortativity per row of labels, from each row's count of internal
+    ties among `ties`.
 
     Undirected ties count in both directions, as networkx counts them; out_deg and in_deg are
-    then both the degree, and the tie count doubles.
+    then both the degree. The share of ties that are internal is the same counted either way.
     """
-    ties = out_deg.sum()
-    same = (labels[:, u] == labels[:, v]).sum(axis=1) / u.size
+    ends = out_deg.sum()
+    same = internal / ties
     out = np.empty(labels.shape[0])
     for i, row in enumerate(labels):
-        a = np.bincount(row, weights=out_deg, minlength=groups) / ties
-        b = np.bincount(row, weights=in_deg, minlength=groups) / ties
+        a = np.bincount(row, weights=out_deg, minlength=groups) / ends
+        b = np.bincount(row, weights=in_deg, minlength=groups) / ends
         ab = float(a @ b)
         out[i] = (same[i] - ab) / (1 - ab) if ab < 1 else np.nan
     return out
 
 
 def _numeric_r(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Pearson correlation of the values at the two ends of each tie, per row of values."""
-    a, b = values[:, x], values[:, y]
-    a = a - a.mean(axis=1, keepdims=True)
-    b = b - b.mean(axis=1, keepdims=True)
-    denom = np.sqrt((a * a).sum(axis=1) * (b * b).sum(axis=1))
+    """Pearson correlation of the values at the two ends of each tie, per row of values.
+
+    The sums over ties are taken over nodes: a node's value enters a mean or a variance once per
+    tie it starts (or ends), and the products across each tie come from one sparse matrix
+    product for all the rows, in place of a copy of every row as long as the list of ties.
+    """
+    nodes = values.shape[1]
+    starts = np.bincount(x, minlength=nodes).astype(float)
+    ends = np.bincount(y, minlength=nodes).astype(float)
+    a = values - (values @ starts / x.size)[:, None]
+    b = values - (values @ ends / x.size)[:, None]
+    ties = sparse.csr_array((np.ones(x.size), (x, y)), shape=(nodes, nodes))
+    cross = np.einsum("ij,ji->i", a, ties @ b.T)
+    denom = np.sqrt(((a * a) @ starts) * ((b * b) @ ends))
     # A row whose values do not vary at either end has no correlation: NaN, not a division by 0.
-    return np.divide((a * b).sum(axis=1), denom, out=np.full(len(denom), np.nan),
-                     where=denom > 0)
+    return np.divide(cross, denom, out=np.full(len(denom), np.nan), where=denom > 0)
 
 
 def _valued(g: nx.Graph, values: dict[str, Any], numeric: bool) -> dict[str, Any]:
@@ -186,14 +201,14 @@ def mixing(g: nx.Graph, values: dict[str, Any], *, numeric: bool, permutations: 
             "undefined." if numeric else
             "The column has one group among the measured nodes, so mixing between groups is "
             "undefined.")
-    h = g.subgraph(valued)
-    if h.number_of_edges() == 0:
-        raise ChanceError("No tie joins two nodes that have a value in the column.")
-    order = list(h)
+    # The graph's own node and tie order, read once, so a seed shuffles the same way every run.
+    order = [n for n in g if n in valued]
     index = {n: i for i, n in enumerate(order)}
-    u = np.array([index[s] for s, _ in h.edges()])
-    v = np.array([index[t] for _, t in h.edges()])
-    directed = h.is_directed()
+    pairs = [(index[s], index[t]) for s, t in g.edges() if s in index and t in index]
+    if not pairs:
+        raise ChanceError("No tie joins two nodes that have a value in the column.")
+    u, v = np.array(pairs).T
+    directed = g.is_directed()
     # Undirected ties are counted in both directions, as networkx counts them for assortativity.
     x, y = (u, v) if directed else (np.concatenate([u, v]), np.concatenate([v, u]))
     rng = np.random.default_rng(seed)
@@ -201,7 +216,7 @@ def mixing(g: nx.Graph, values: dict[str, Any], *, numeric: bool, permutations: 
     result: dict[str, Any] = {
         "graph": {"nodes": len(order), "ties": int(u.size), "directed": directed},
         "left_out": {"nodes": g.number_of_nodes() - len(order),
-                     "ties": g.number_of_edges() - h.number_of_edges()},
+                     "ties": g.number_of_edges() - len(pairs)},
         "permutations": permutations, "seed": seed,
     }
 
@@ -216,15 +231,23 @@ def mixing(g: nx.Graph, values: dict[str, Any], *, numeric: bool, permutations: 
 
     names = sorted(set(valued.values()))
     code = {name: i for i, name in enumerate(names)}
-    codes = np.array([code[valued[n]] for n in order])
+    # The narrowest whole-number type that holds the groups: the shuffles are the same shuffles,
+    # and reading each tie's two labels moves an eighth of the memory.
+    codes = np.array([code[valued[n]] for n in order], dtype=np.min_scalar_type(len(names) - 1))
     out_deg = np.bincount(x, minlength=len(order)).astype(float)
     in_deg = np.bincount(y, minlength=len(order)).astype(float)
-    observed_ei = float(_ei(codes[None, :], u, v)[0])
-    observed_r = float(_categorical_r(codes[None, :], x, y, out_deg, in_deg, len(names))[0])
+
+    def measures(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        internal = _internal(rows, u, v)
+        return _ei(internal, u.size), _categorical_r(rows, internal, u.size, out_deg, in_deg,
+                                                     len(names))
+
+    observed_ei, observed_r = (float(m[0]) for m in measures(codes[None, :]))
     ei_samples, r_samples = [], []
     for rows in _shuffles(codes, permutations, rng, batch=batch):
-        ei_samples.append(_ei(rows, u, v))
-        r_samples.append(_categorical_r(rows, x, y, out_deg, in_deg, len(names)))
+        ei, r = measures(rows)
+        ei_samples.append(ei)
+        r_samples.append(r)
     result["observed"] = {"ei": observed_ei, "assortativity": _finite(observed_r)}
     result["groups"] = _groups(codes, u, v, names)
     result["chance"] = {
@@ -348,21 +371,191 @@ class _Chain:
 
 def _clustering(g: nx.Graph) -> float:
     """Average clustering over every node, 0 for a node with fewer than two ties, as networkx's
-    average_clustering counts it. Undirected graphs use sparse matrices: twice a node's triangles
-    is the sum of its row of (A @ A) * A."""
-    if g.is_directed():
-        return float(nx.average_clustering(g))
+    average_clustering counts it. From sparse matrices: twice a node's triangles is the sum of
+    its row of (A @ A) * A. Directed, the ties each way are added first (a two-way tie is 2), and
+    the pairs a node's ties could close leave out its two-way ties and count each way."""
     a = nx.to_scipy_sparse_array(g, weight=None, dtype=float, format="csr")
-    degree = np.asarray(a.sum(axis=1)).ravel()
+    if g.is_directed():
+        two_way = np.asarray(a.multiply(a.T).sum(axis=1)).ravel()
+        a = (a + a.T).tocsr()
+        degree = np.asarray(a.sum(axis=1)).ravel()
+        pairs = 2 * (degree * (degree - 1) - 2 * two_way)
+    else:
+        degree = np.asarray(a.sum(axis=1)).ravel()
+        pairs = degree * (degree - 1)
     closed = np.asarray((a @ a).multiply(a).sum(axis=1)).ravel()
-    pairs = degree * (degree - 1)
     local = np.divide(closed, pairs, out=np.zeros_like(closed), where=pairs > 0)
     return float(local.mean())
 
 
 def _modularity(g: nx.Graph, rng: random.Random) -> float:
-    communities = nx.community.louvain_communities(g, seed=rng)
-    return float(nx.community.modularity(g, communities))
+    return float(nx.community.modularity(g, _louvain(g, rng)))
+
+
+# ─── Louvain ──────────────────────────────────────────────────────────────────
+#
+# networkx's louvain_communities, step for step: the nodes are visited in the same shuffled
+# order, a node moves on the same gain with ties broken the same way, and rng is drawn from the
+# same number of times, so a seed gives the communities networkx gives. networkx keeps every
+# level as a graph of dictionaries keyed by node; here a level is numbered nodes in lists, which
+# is where the time goes. A level is `out`, one {neighbour: weight} per node in networkx's
+# adjacency order, and `into`, the same for arriving ties (the same lists as `out` when the graph
+# is undirected). A tie from a node to itself stands for the ties inside a merged group.
+
+#: networkx's default: stop when a level raises modularity by no more than this.
+_LOUVAIN_THRESHOLD = 0.0000001
+
+_Rows = list[dict[int, Any]]
+
+
+def _louvain(g: nx.Graph, rng: random.Random) -> list[set[Any]]:
+    """The communities nx.community.louvain_communities(g, seed=rng) finds."""
+    nodes = list(g)
+    if g.number_of_edges() == 0:
+        return [{n} for n in nodes]
+    number = {n: i for i, n in enumerate(nodes)}
+    directed = g.is_directed()
+    out: _Rows = [{} for _ in nodes]
+    into: _Rows = [{} for _ in nodes] if directed else out
+    for a, b, weight in g.edges(data="weight", default=1):
+        out[number[a]][number[b]] = weight
+        into[number[b]][number[a]] = weight
+    out_degree, in_degree = _degrees(out, into, directed)
+    m = sum(out_degree) if directed else sum(out_degree) / 2
+    members = [[i] for i in range(len(nodes))]
+    modularity = _level_modularity(out, list(range(len(nodes))), out_degree, in_degree, directed)
+    community, _ = _one_level(out, into, out_degree, in_degree, m, directed, rng)
+    improved = True
+    while improved:
+        community, members = _grouped(community, members)
+        found = members
+        new_modularity = _level_modularity(out, community, out_degree, in_degree, directed)
+        if new_modularity - modularity <= _LOUVAIN_THRESHOLD:
+            break
+        modularity = new_modularity
+        out, into = _merged(out, community, len(members), directed)
+        out_degree, in_degree = _degrees(out, into, directed)
+        community, improved = _one_level(out, into, out_degree, in_degree, m, directed, rng)
+    return [{nodes[i] for i in group} for group in found]
+
+
+def _degrees(out: _Rows, into: _Rows, directed: bool) -> tuple[list[Any], list[Any]]:
+    """Each node's weight leaving and arriving. Undirected, both are the degree, in which a tie
+    from a node to itself counts twice."""
+    if directed:
+        return [sum(row.values()) for row in out], [sum(row.values()) for row in into]
+    degree = [sum(row.values()) + row.get(u, 0) for u, row in enumerate(out)]
+    return degree, degree
+
+
+def _level_modularity(out: _Rows, community: list[int], out_degree: list[Any],
+                      in_degree: list[Any], directed: bool) -> float:
+    total = sum(out_degree)
+    m = total if directed else total / 2
+    norm = 1 / total**2
+    groups = max(community) + 1
+    inside: list[Any] = [0] * groups
+    leaving: list[Any] = [0] * groups
+    arriving: list[Any] = [0] * groups
+    for u, row in enumerate(out):
+        c = community[u]
+        leaving[c] += out_degree[u]
+        arriving[c] += in_degree[u]
+        for v, weight in row.items():
+            # An undirected tie is in both ends' rows; it counts once.
+            if community[v] == c and (directed or v >= u):
+                inside[c] += weight
+    return sum(inside[c] / m - leaving[c] * arriving[c] * norm for c in range(groups))
+
+
+def _one_level(out: _Rows, into: _Rows, out_degree: list[Any], in_degree: list[Any], m: float,
+               directed: bool, rng: random.Random) -> tuple[list[int], bool]:
+    """Move each node to the neighbouring community that raises modularity most, round after
+    round until no node moves. Returns each node's community and whether any node moved."""
+    n = len(out)
+    community = list(range(n))
+    if directed:
+        gamma = 1.0
+        both: _Rows = [{} for _ in range(n)]
+        for u, row in enumerate(both):
+            for ties in (out[u], into[u]):
+                for v, weight in ties.items():
+                    if v != u:
+                        row[v] = row.get(v, 0.0) + weight
+        neighbours = [list(row.items()) for row in both]
+    else:
+        gamma = 0.5
+        neighbours = [[(v, weight) for v, weight in row.items() if v != u]
+                      for u, row in enumerate(out)]
+    total_out, total_in = list(out_degree), list(in_degree)
+    order = list(range(n))
+    rng.shuffle(order)
+    improved = False
+    moves = 1
+    while moves > 0:
+        moves = 0
+        for u in order:
+            here = community[u]
+            weights: dict[int, Any] = {}
+            for v, weight in neighbours[u]:
+                c = community[v]
+                weights[c] = weights.get(c, 0.0) + weight
+            leaving = out_degree[u]
+            total_out[here] -= leaving
+            if directed:
+                arriving = in_degree[u]
+                total_in[here] -= arriving
+                best_gain = weights.get(here, 0.0) * m - gamma * (
+                    leaving * total_in[here] + arriving * total_out[here])
+                best = here
+                for c, weight in weights.items():
+                    gain = weight * m - gamma * (leaving * total_in[c] + arriving * total_out[c])
+                    if gain > best_gain:
+                        best_gain, best = gain, c
+                total_in[best] += arriving
+            else:
+                best_gain = weights.get(here, 0.0) * m - gamma * (total_out[here] * leaving)
+                best = here
+                for c, weight in weights.items():
+                    gain = weight * m - gamma * (total_out[c] * leaving)
+                    if gain > best_gain:
+                        best_gain, best = gain, c
+            total_out[best] += leaving
+            if best != here:
+                community[u] = best
+                improved = True
+                moves += 1
+    return community, improved
+
+
+def _grouped(community: list[int], members: list[list[int]]
+             ) -> tuple[list[int], list[list[int]]]:
+    """The communities numbered from 0 in the order of their old numbers, and the graph's own
+    nodes inside each."""
+    renumber = {c: i for i, c in enumerate(sorted(set(community)))}
+    community = [renumber[c] for c in community]
+    grouped: list[list[int]] = [[] for _ in renumber]
+    for u, c in enumerate(community):
+        grouped[c].extend(members[u])
+    return community, grouped
+
+
+def _merged(out: _Rows, community: list[int], groups: int, directed: bool
+            ) -> tuple[_Rows, _Rows]:
+    """The next level: one node per community, the weights of the ties between two added."""
+    merged: _Rows = [{} for _ in range(groups)]
+    merged_into: _Rows = [{} for _ in range(groups)] if directed else merged
+    for u, row in enumerate(out):
+        cu = community[u]
+        for v, weight in row.items():
+            if not directed and v < u:
+                continue  # an undirected tie is read once, from its first end, as networkx does
+            cv = community[v]
+            if cv in merged[cu]:
+                weight = weight + merged[cu][cv]
+            merged[cu][cv] = weight
+            merged_into[cv][cu] = weight
+    return merged, merged_into
 
 
 def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any]:
