@@ -69,6 +69,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   install with the older tagger and no wordnet was reported as available and then failed on the
   first text.
 
+### Changed
+
+- The MCP server's tests now run 99.6% of its lines, up from 95.9%: tests for the requests each
+  tool sends, refused outputs, steps that fail part-way, the colour key's sources, the comparison
+  tools' refusals and the viewer's readers. The coverage floor rises from 91% to 98%, below the
+  measured figure because CI measures it on Linux.
+
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 
 ### Added
