@@ -280,7 +280,7 @@ def analyze_graph(graph: dict, partition_column: str | None = None,
     warnings = []
 
     sizes = sorted(n["size"] for n in nodes) or [0.0]
-    size_info = {"min": sizes[0], "median": sizes[len(sizes) // 2], "max": sizes[-1],
+    size_info = {"min": sizes[0], "median": statistics.median(sizes), "max": sizes[-1],
                  "flat": sizes[0] == sizes[-1]}
     if size_info["min"] < 8:
         warnings.append(

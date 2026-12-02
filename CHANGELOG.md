@@ -169,6 +169,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   and read 50%, and the karate club's best-connected member touches 17 of 78 ties and read 11%
   where it now reads 22%. The hub flag fires on the same graphs as before and now states the
   share of ties.
+- `gephi_visual_qa`'s median node size is the median. With an even number of nodes it reported
+  the upper of the two middle sizes, so four nodes sized 10, 10, 30 and 30 read 30 where the
+  median is 20.
 
 ### Changed
 
