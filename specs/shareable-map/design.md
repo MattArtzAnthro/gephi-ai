@@ -99,7 +99,9 @@ Steps:
 5. `web_map.render`, then write to a temporary file beside the target and `os.replace` it into
    place, so a reader never sees half a file [R1.6].
 6. Record `web_map` in the ledger and return
-   `{success, file, nodes, edges, columns, anonymous, trimmed, legend, legend_left_out}`.
+   `{success, file, nodes, edges, columns, anonymous, trimmed, legend, legend_left_out}`, plus
+   `label_note` when labels repeat node ids (a CSV import copies the id into the label: it is
+   still the label Gephi shows, so it goes in, and the note counts those nodes).
 
 ### Shared legend resolution (refactor in `gephi_mcp.py`)
 

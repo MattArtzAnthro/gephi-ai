@@ -3211,7 +3211,7 @@ def _partition_colours(graph: dict, column: str) -> dict[str, str] | None:
         value = (node.get("attributes") or {}).get(key)
         if value is None or str(value) in groups:
             continue
-        match = re.match(r"rgb\((\d+),\s*(\d+),\s*(\d+)\)", str(node.get("color") or ""))
+        match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", str(node.get("color") or ""))
         if match:
             r, g, b = (int(v) for v in match.groups())
             groups[str(value)] = f"#{r:02x}{g:02x}{b:02x}"
@@ -3360,7 +3360,7 @@ async def gephi_export_figure(
                           if k.replace("_", "").replace(" ", "").lower() == wanted), None)
             if value is None or str(value) in found:
                 continue
-            match = re.match(r"rgb\((\d+),\s*(\d+),\s*(\d+)\)", str(node.get("color") or ""))
+            match = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", str(node.get("color") or ""))
             if match:
                 r, g, b = (int(v) for v in match.groups())
                 found[str(value)] = f"#{r:02x}{g:02x}{b:02x}"
@@ -3966,7 +3966,11 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     `file` must be an absolute path (or start with ~), because this server writes it.
 
     What goes in is your choice, because the file outlives this conversation. Node ids never go
-    in: a node with no label of its own is shown as "Node n". `columns` names the node columns whose values a reader may see (by id or title); with
+    in: a node with no label of its own is shown as "Node n"; a label that repeats its id (a
+    CSV import copies it) is a label and goes in, and `label_note` counts those nodes so you can
+    ask whether to export anonymously. `columns` names the node columns whose values a reader
+    may see (by id or title; an exact name always wins over a loose match, and a loose name that
+    fits two columns is refused); with
     none, nodes show only their labels. `anonymous=true` replaces every label with "Node 1",
     "Node 2", ..., for networks whose labels are people's names. Edges carry only their ends,
     weight and colour. The result lists the columns written, so you can confirm what the file
@@ -3983,9 +3987,11 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
     say how much of the whole graph that is.
 
     Returns {success, file, nodes, edges, columns, anonymous, trimmed, filtered, legend,
-    legend_left_out, filter_warning?}.
+    legend_left_out, filter_warning?, label_note?}.
     The export is recorded in gephi_session_receipt.
     """
+    from defusedxml.ElementTree import ParseError
+
     from gephi_mcp_viewer import parse_gexf, resolve_column_key
 
     if not caption or not caption.strip():
@@ -4006,7 +4012,12 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
         exported = await _export_gexf_to_file(gexf_path)
         if not exported.get("success", False):
             return fmt(exported)
-        graph = parse_gexf(gexf_path, max_nodes=max_nodes if allow_trim else 10**9)
+        try:
+            graph = parse_gexf(gexf_path, max_nodes=max_nodes if allow_trim else 10**9)
+        except (ParseError, ValueError, IndexError) as exc:
+            return fmt({"success": False,
+                        "error": f"Gephi's GEXF export could not be read ({exc}), so no map was "
+                                 "written. Try gephi_export_gexf to see what Gephi writes."})
     finally:
         with contextlib.suppress(OSError):
             os.unlink(gexf_path)
@@ -4068,7 +4079,7 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(page)
             os.replace(temp, target)
-        except OSError:
+        except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(temp)
             raise
@@ -4085,6 +4096,12 @@ async def gephi_export_web_map(file: str, caption: str, columns: list[str] | Non
               "legend": legend_svg is not None, "legend_left_out": legend_note}
     if filter_warning:
         result["filter_warning"] = filter_warning
+    if not anonymous and (id_labels := web_map.id_labels(graph)):
+        result["label_note"] = (f"{id_labels} node{'s' if id_labels != 1 else ''} in the map "
+                                f"{'have labels that are' if id_labels != 1 else 'has a label that is'} "
+                                "the same as the node id, so those ids are in the file as "
+                                "labels. If they are names or addresses, export again with "
+                                "anonymous=true.")
     return fmt(result)
 
 

@@ -57,7 +57,18 @@ def resolve_column_key(graph: dict, name):
     if name is None:
         return None
     ak = graph.get("attr_key") or {}
-    return ak.get(name) or ak.get(_norm_col(name)) or name
+    if name in ak:
+        return ak[name]
+    if _norm_col(name) in (graph.get("attr_ambiguous") or ()):
+        return name
+    return ak.get(_norm_col(name)) or name
+
+
+def ambiguous_columns(graph: dict, name) -> list[str]:
+    """The columns a loosely written name could mean, when it could mean more than one."""
+    if name is None or name in (graph.get("attr_key") or {}):
+        return []
+    return list((graph.get("attr_ambiguous") or {}).get(_norm_col(name), []))
 
 
 def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
@@ -77,21 +88,36 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
     # "Modularity Class"). attr_key maps id, title, and normalized forms of both to
     # the title key actually used in node["attributes"], so resolve_column_key can
     # accept whichever name the caller has.
+    # An exact id or title always wins over a loose match, and a loose form that two columns
+    # share matches neither: "interview notes" must never read "interview_notes". Two columns
+    # with one title are keyed "title (id)", so their values stay apart.
+    declared = [(a.get("id"), a.get("title", a.get("id")), a)
+                for attrs_el in _children(graph_el, "attributes")
+                if attrs_el.get("class") == "node"
+                for a in _children(attrs_el, "attribute")]
+    title_count: dict[str, int] = {}
+    for _aid, title, _a in declared:
+        title_count[title] = title_count.get(title, 0) + 1
     titles: dict[str, str] = {}
     defaults: dict[str, str] = {}
     attr_key: dict[str, str] = {}
-    for attrs_el in _children(graph_el, "attributes"):
-        if attrs_el.get("class") == "node":
-            for a in _children(attrs_el, "attribute"):
-                aid = a.get("id")
-                title = a.get("title", aid)
-                titles[aid] = title
-                for alias in (aid, title, _norm_col(aid), _norm_col(title)):
-                    if alias:
-                        attr_key.setdefault(alias, title)
-                for child in a:
-                    if _local(child.tag) == "default" and child.text is not None:
-                        defaults[title] = child.text
+    loose: dict[str, set[str]] = {}
+    for aid, title, a in declared:
+        key = title if title_count[title] == 1 else f"{title} ({aid})"
+        titles[aid] = key
+        for alias in (key, aid) + ((title,) if title_count[title] == 1 else ()):
+            if alias:
+                attr_key.setdefault(alias, key)
+        for alias in (aid, title):
+            if alias:
+                loose.setdefault(_norm_col(alias), set()).add(key)
+        for child in a:
+            if _local(child.tag) == "default" and child.text is not None:
+                defaults[key] = child.text
+    attr_ambiguous = {form: sorted(keys) for form, keys in loose.items() if len(keys) > 1}
+    for form, keys in loose.items():
+        if len(keys) == 1:
+            attr_key.setdefault(form, next(iter(keys)))
 
     nodes = []
     for n in _children(graph_el, "node"):
@@ -161,6 +187,7 @@ def parse_gexf(path: str, max_nodes: int = 1500) -> dict:
         "time_min": min(times) if times else None,
         "time_max": max(times) if times else None,
         "attr_key": attr_key,
+        "attr_ambiguous": attr_ambiguous,
     }
 
 

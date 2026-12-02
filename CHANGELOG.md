@@ -44,6 +44,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - `gephi_export_legend` and `gephi_export_figure` read group colours from the named column only.
   Before, a column whose name differed only in spaces, underscores or case (`secret role` beside
   `SecretRole`) could supply the swatches, and its values, in place of the one mapped.
+- A column named exactly is the one read, by every tool that takes a column name. Before,
+  `interview notes` could resolve to an `interview_notes` column declared before it; a loose name
+  that fits two columns now matches neither, and two columns with one title keep their own
+  values (keyed `title (id)`) instead of merging.
+- Legends read swatches from colours with an alpha channel (`rgba(...)`); such a group was left
+  without a swatch.
 
 ## Java plugin 1.8.0 / MCP server 1.25.0 / workflow packages 1.24.0
 

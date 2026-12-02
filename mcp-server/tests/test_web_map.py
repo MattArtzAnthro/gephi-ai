@@ -751,3 +751,114 @@ async def test_export_legend_reads_swatches_from_the_named_column_only(monkeypat
     await gephi_mcp.gephi_export_legend(file=str(tmp_path / "legend.svg"))
     drawn = (tmp_path / "legend.svg").read_text(encoding="utf-8")
     assert "SENTINEL-ROLE" not in drawn and "lead" in drawn and "member" in drawn
+
+
+# ─── Audit: columns that look alike, broken positions and text, colours with alpha ───
+
+LOOKALIKE_RAW = "SENTINEL-RAW-NOTE"
+
+
+@pytest.mark.parametrize("attrs", [("interview notes", "interview_notes"),
+                                   ("interview_notes", "interview notes")])
+def test_r3_3_a_column_named_exactly_wins_over_one_that_only_looks_like_it(attrs):
+    nodes = [("a", "Ann", 0, 0, 10, (200, 0, 0),
+              {"interview notes": "shared-a", "interview_notes": LOOKALIKE_RAW}),
+             ("b", "Ben", 10, 5, 10, (0, 0, 200),
+              {"interview notes": "shared-b", "interview_notes": LOOKALIKE_RAW})]
+    graph = parse_gexf(gexf(nodes, [("a", "b", 1, {})], node_attrs=attrs), max_nodes=10**9)
+    text = json.dumps(web_map.select(graph, columns=["interview notes"], anonymous=False))
+    assert LOOKALIKE_RAW not in text and "shared-a" in text
+    text = json.dumps(web_map.select(graph, columns=["interview_notes"], anonymous=False))
+    assert LOOKALIKE_RAW in text and "shared-a" not in text
+
+
+def test_r3_6_a_name_that_only_loosely_matches_two_columns_is_refused():
+    attrs = ("interview notes", "interview_notes")
+    graph = parse_gexf(gexf(NODES[:2], [], node_attrs=attrs), max_nodes=10**9)
+    with pytest.raises(web_map.WebMapError) as err:
+        web_map.select(graph, columns=["Interview Notes"], anonymous=False)
+    message = str(err.value)
+    assert "more than one" in message
+    assert "interview notes" in message and "interview_notes" in message
+
+
+def test_two_columns_with_one_title_keep_their_own_values():
+    doc = ('<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz"><graph>'
+           '<attributes class="node"><attribute id="a1" title="Notes" type="string"/>'
+           '<attribute id="a2" title="Notes" type="string"/></attributes><nodes>'
+           '<node id="x" label="X"><attvalues><attvalue for="a1" value="kept"/>'
+           f'<attvalue for="a2" value="{LOOKALIKE_RAW}"/></attvalues>'
+           '<viz:position x="0" y="0"/></node>'
+           '<node id="y" label="Y"><viz:position x="1" y="1"/></node></nodes></graph></gexf>')
+    graph = parse_gexf(doc, max_nodes=10**9)
+    assert len(graph["nodes"][0]["attributes"]) == 2
+    text = json.dumps(web_map.select(graph, columns=["a1"], anonymous=False))
+    assert "kept" in text and LOOKALIKE_RAW not in text
+    with pytest.raises(web_map.WebMapError, match="more than one"):
+        web_map.select(graph, columns=["Notes"], anonymous=False)
+
+
+@pytest.mark.parametrize("bad", ["NaN", "inf", "-inf"])
+def test_r1_5_a_position_that_is_not_a_number_is_refused(bad):
+    nodes = [("a", "Ann", bad, 0, 10, (200, 0, 0), {}), *NODES[1:]]
+    graph = parse_gexf(gexf(nodes, []), max_nodes=10**9)
+    with pytest.raises(web_map.WebMapError, match="gephi_run_layout"):
+        web_map.select(graph, columns=None, anonymous=False)
+
+
+def test_r1_5_a_size_that_is_not_a_number_is_refused():
+    nodes = [("a", "Ann", 0, 0, "NaN", (200, 0, 0), {}), *NODES[1:]]
+    graph = parse_gexf(gexf(nodes, []), max_nodes=10**9)
+    with pytest.raises(web_map.WebMapError, match="size"):
+        web_map.select(graph, columns=None, anonymous=False)
+
+
+async def test_a_caption_that_cannot_be_written_is_an_error_and_leaves_no_file(fake, tmp_path):
+    out = await export(file=str(tmp_path / "m.html"), caption="Who works with whom \ud800")
+    assert out["success"] is False and "caption" in out["error"]
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_a_gexf_gephi_wrote_badly_is_an_error_result(monkeypatch, tmp_path):
+    bad = FakeGephi('<gexf xmlns="http://gexf.net/1.3"><graph><nodes><node id="a"')
+    monkeypatch.setattr(gephi_mcp.gephi, "request", bad)
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["success"] is False and "GEXF" in out["error"]
+    assert not os.path.exists(bad.calls[0][2]["file"])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_partition_swatches_are_read_from_colours_with_alpha():
+    doc = gexf(NODES, EDGES).replace('<viz:color r="200" g="0" b="0"/>',
+                                     '<viz:color r="200" g="0" b="0" a="0.5"/>')
+    graph = parse_gexf(doc, max_nodes=10**9)
+    assert graph["nodes"][0]["color"].startswith("rgba(")
+    assert gephi_mcp._partition_colours(graph, "group") == {"north": "#c80000",
+                                                            "south": "#00c800"}
+
+
+async def test_r3_3_a_label_that_is_its_id_goes_in_and_the_result_says_so(monkeypatch, tmp_path):
+    nodes = [(PRIVATE_ID, PRIVATE_ID, 0, 0, 10, (200, 0, 0), {}), *NODES[1:]]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, EDGES)))
+    gephi_mcp.LEDGER.reset()
+    out = await export(file=str(tmp_path / "m.html"))
+    assert out["success"] is True
+    assert "1 node" in out["label_note"] and "anonymous=true" in out["label_note"]
+    labels = [n["l"] for n in embedded((tmp_path / "m.html").read_text(encoding="utf-8"))["nodes"]]
+    assert labels[0] == PRIVATE_ID
+    out = await export(file=str(tmp_path / "a.html"), anonymous=True)
+    assert "label_note" not in out
+    assert PRIVATE_ID not in (tmp_path / "a.html").read_text(encoding="utf-8")
+
+
+async def test_r3_5_an_anonymous_file_holds_no_trace_of_any_label_or_id(monkeypatch, tmp_path):
+    nodes = [(f"SENTINEL-ID-{i}", f"SENTINEL-LABEL-{i}", i, i * i, 10, (200, 0, 0),
+              {"group": "north" if i % 2 else "south"}) for i in range(5)]
+    edges = [(f"SENTINEL-ID-{i}", f"SENTINEL-ID-{i + 1}", 1, {}) for i in range(4)]
+    monkeypatch.setattr(gephi_mcp.gephi, "request", FakeGephi(gexf(nodes, edges)))
+    gephi_mcp.LEDGER.reset()
+    gephi_mcp.LEDGER.record("color_by_partition", column="group")
+    out = await export(file=str(tmp_path / "m.html"), columns=["group"], anonymous=True)
+    html = (tmp_path / "m.html").read_text(encoding="utf-8")
+    assert out["success"] is True and out["legend"] is True
+    assert "SENTINEL-ID" not in html and "SENTINEL-LABEL" not in html

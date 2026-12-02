@@ -16,10 +16,11 @@ Standard library only, so the browser tests can import it from any Python that h
 from __future__ import annotations
 
 import json
+import math
 from importlib import resources
 from typing import Any
 
-from gephi_mcp_viewer import resolve_column_key
+from gephi_mcp_viewer import ambiguous_columns, resolve_column_key
 
 #: The node count past which an export is refused unless trimming is allowed.
 DEFAULT_MAX_NODES = 5000
@@ -37,6 +38,9 @@ def _resolve_columns(graph: dict[str, Any], columns: list[str] | None) -> list[s
     existing = set(_node_columns(graph))
     resolved, unknown = [], []
     for name in columns or []:
+        if (meant := ambiguous_columns(graph, name)):
+            raise WebMapError(f"{name} matches more than one node column ({', '.join(meant)}); "
+                              "give its exact name.")
         key = resolve_column_key(graph, name)
         if key in existing:
             if key not in resolved:
@@ -57,6 +61,13 @@ def select(graph: dict[str, Any], *, columns: list[str] | None, anonymous: bool)
     if len(nodes) > 1 and len({(n["x"], n["y"]) for n in nodes}) == 1:
         raise WebMapError("Every node sits at the same position, so the map would be one dot. "
                           "Run a layout first (gephi_run_layout).")
+    for node in nodes:
+        if not all(math.isfinite(float(node[k])) for k in ("x", "y")):
+            raise WebMapError("A node has a position that is not a number, which a broken layout "
+                              "leaves behind. Run a layout again (gephi_run_layout).")
+        if not math.isfinite(float(node["size"])):
+            raise WebMapError("A node has a size that is not a number. Size the nodes again "
+                              "(gephi_size_by_ranking).")
     included = _resolve_columns(graph, columns)
 
     keys: dict[str, str] = {}
@@ -65,8 +76,7 @@ def select(graph: dict[str, Any], *, columns: list[str] | None, anonymous: bool)
         key = str(index)
         keys[node["key"]] = key
         attrs = node.get("attributes") or {}
-        # A node with no label of its own would show its id, which never goes in.
-        named = node.get("labelled", node["label"] != node["key"])
+        named = _named(node)
         out_nodes.append({
             "k": key,
             "l": str(node["label"]) if named and not anonymous else f"Node {index + 1}",
@@ -90,6 +100,21 @@ def select(graph: dict[str, Any], *, columns: list[str] | None, anonymous: bool)
     }
 
 
+def _named(node: dict[str, Any]) -> bool:
+    """Whether the node has a label of its own; a missing one shows the id, which never goes in."""
+    return bool(node.get("labelled", node["label"] != node["key"]))
+
+
+def id_labels(graph: dict[str, Any]) -> int:
+    """How many nodes carry a label that repeats their id (a CSV import copies it).
+
+    Such a label is what Gephi shows, so it goes in like any other; the count lets the tool say
+    so, and the person choose an anonymous export when the ids are names or addresses.
+    """
+    return sum(1 for node in graph["nodes"]
+               if _named(node) and str(node["label"]) == str(node["key"]))
+
+
 def _script_json(data: Any) -> str:
     """JSON that cannot end the script element it sits in, or open a comment or entity."""
     return (json.dumps(data, ensure_ascii=False)
@@ -106,6 +131,12 @@ def render(payload: dict[str, Any], *, title: str, caption: str, legend_svg: str
     template = (pkg / "web_map.html").read_text(encoding="utf-8")
     graphology_js = (pkg / "assets" / "graphology.umd.min.js").read_text(encoding="utf-8")
     sigma_js = (pkg / "assets" / "sigma.min.js").read_text(encoding="utf-8")
+    for name, text in (("title", title), ("caption", caption)):
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise WebMapError(f"The {name} holds a character that cannot be written to a file "
+                              f"(position {exc.start}); remove it and try again.") from None
     data = {**payload, "title": title.strip() or "Network map", "caption": caption.strip(),
             "legend": legend_svg}
     # The data goes in last, so a value that happens to read like a placeholder stays a value.
