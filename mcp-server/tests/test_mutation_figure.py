@@ -372,3 +372,379 @@ def test_title_subtitle_and_group_names_are_written_and_a_subtitle_moves_the_cel
         left, top = 70 + (i % 2) * 350, 190 + (i // 2) * 390 + 300
         assert ink(plain, (left, top + 8, left + 300, top + 80)), "each cell is named beneath it"
     assert not ink(plain, (70 + 350, 190 + 390 + 308, 70 + 650, 190 + 390 + 380)), "no name with no cell"
+
+
+# ── the position transform's edge cases ───────────────────────────────────
+
+def rectangle(span_x=10.0, span_y=10.0, **extra):
+    return [{"x": x, "y": y, **extra} for x in (0.0, span_x) for y in (0.0, span_y)]
+
+
+def test_nodes_without_a_usable_position_do_not_shape_the_transform():
+    placed = rectangle(size=2.0)
+    stray = [{"y": 5.0, "size": 90.0}, {"x": 1e9, "size": 90.0},
+             {"x": math.nan, "y": 0.0, "size": 90.0}, {"x": 0.0, "y": math.inf, "size": 90.0}]
+    box = (10, 20, 410, 320)
+    alone, among = figure.position_transform(placed, box), figure.position_transform(stray + placed, box)
+    for n in placed:
+        assert among(n["x"], n["y"]) == pytest.approx(alone(n["x"], n["y"]))
+
+
+def test_nodes_with_no_size_are_fitted_centre_to_edge():
+    to_pixel = figure.position_transform(rectangle(10.0, 5.0), (10, 20, 410, 320))
+    assert to_pixel(0.0, 5.0) == pytest.approx((10, 20)), "left-most and highest: the box's top-left"
+    assert to_pixel(10.0, 0.0) == pytest.approx((410, 320))
+    assert to_pixel(5.0, 2.5) == pytest.approx((210, 170))
+
+
+@pytest.mark.parametrize("nodes", [
+    [{"x": 3.0, "y": 0.0}, {"x": 3.0, "y": 9.0}, {"x": 3.0, "y": 4.0}],
+    [{"x": 0.0, "y": 7.0}, {"x": 9.0, "y": 7.0}, {"x": 4.0, "y": 7.0}],
+    [{"x": 1.0, "y": 1.0}, {"x": 1.0, "y": 1.0}],
+    [{"x": 1.0, "y": 1.0}],
+])
+def test_nodes_on_one_line_or_one_point_have_no_extent_to_fit(nodes):
+    assert figure.position_transform(nodes, (0, 0, 400, 400)) is None
+
+
+def test_a_layout_under_one_unit_across_is_fitted_like_any_other():
+    to_pixel = figure.position_transform(rectangle(0.5, 0.25), (0, 0, 400, 300))
+    assert to_pixel(0.0, 0.25) == pytest.approx((0, 0)) and to_pixel(0.5, 0.0) == pytest.approx((400, 300))
+
+
+def test_a_box_with_half_a_pixel_to_spare_still_gets_a_transform():
+    # Unit square, node size 19, box 10 x 10: the nodes' radius takes 4.75 px on each side,
+    # leaving 0.5 px for the centres to span.
+    to_pixel = figure.position_transform(rectangle(1.0, 1.0, size=19.0), (0, 0, 10, 10))
+    assert to_pixel(0.0, 1.0) == pytest.approx((4.75, 4.75)) and to_pixel(1.0, 0.0) == pytest.approx((5.25, 5.25))
+
+
+@pytest.mark.parametrize("box", [(0, 0, 30, 60), (0, 0, 60, 30)])
+def test_a_box_the_widest_node_fills_exactly_leaves_nothing_to_fit(box):
+    # Unit square, node size 2: the inset is (30 + 60) / 6 = 15 px, which is all of the short side.
+    assert figure.position_transform(rectangle(1.0, 1.0, size=2.0), box) is None
+
+
+# ── the detail page's arithmetic ──────────────────────────────────────────
+
+def extent(image, colour):
+    """Bounding box of the pixels that are exactly `colour`: (left, top, right, bottom)."""
+    import numpy as np
+
+    rows, cols = np.nonzero((np.asarray(image.convert("RGB")) == colour).all(axis=-1))
+    return (int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1) if len(rows) else None
+
+
+@pytest.mark.parametrize("groups, rows", [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3)])
+def test_the_detail_page_is_as_tall_as_its_rows_of_cells(groups, rows):
+    boxes = {f"g{i}": (0, 0, 200, 200) for i in range(groups)}
+    page = figure.detail_page(quartered(), boxes, "Detail")
+    assert page.size == (70 + 2 * 1070 + 70, 190 + rows * (1020 + 90) + 70)
+
+
+def test_a_tall_crop_is_fitted_by_its_height_and_centred_across_its_cell():
+    # 100 x 200 of solid red, magnified 5.1 times: 510 x 1020 (509 once cut to whole pixels),
+    # in the middle of a 1020 cell.
+    page = figure.detail_page(quartered(), {"tall": (0, 0, 100, 200), "next": (0, 200, 100, 400)}, "Detail")
+    left, _, right, _ = extent(page, (200, 0, 0))
+    assert left == 70 + 255 and right - left in (509, 510)
+    assert extent(page, (0, 0, 200))[0] == 70 + 1070 + 255, "second cell across"
+
+
+def test_a_wide_crop_is_fitted_by_its_width_and_centred_down_its_cell():
+    boxes = {"a": (0, 0, 200, 100), "b": (200, 0, 400, 100), "wide": (0, 200, 200, 300)}
+    page = figure.detail_page(quartered(), boxes, "Detail")
+    _, top, _, bottom = extent(page, (200, 0, 0))
+    assert top == 190 + 255 and bottom - top in (509, 510)
+    assert extent(page, (0, 0, 200))[1] == 190 + 1110 + 255, "second row down"
+
+
+@pytest.mark.parametrize("box, shown", [((0, 0, 2, 200), True), ((0, 0, 1, 200), False),
+                                        ((0, 0, 200, 2), True), ((0, 0, 200, 1), False)])
+def test_a_group_two_pixels_across_is_shown_and_one_pixel_across_is_not(box, shown):
+    page = figure.detail_page(quartered(), {"sliver": box}, "Detail")
+    assert (extent(page, (200, 0, 0)) is not None) is shown
+    below_title = page.crop((0, 190, page.width, page.height)).convert("L")
+    assert (below_title.getextrema()[0] < 255) is shown, "no frame and no caption for a group left out"
+
+
+def label_ink(name):
+    page = figure.detail_page(quartered(), {name: (0, 0, 200, 200)}, "Detail")
+    strip = page.crop((70, 190 + 1020 + 4, page.width, 190 + 1020 + 80))
+    left, _, right, _ = figure.content_box(strip)
+    return right - left
+
+
+def test_each_cell_is_captioned_with_its_own_groups_name():
+    assert label_ink("WWWWWWWWWWWW") > 2 * label_ink("il") > 0
+
+
+# ── the composed figure ───────────────────────────────────────────────────
+
+BLUE = (10, 60, 160)
+TEAMS = {"channel": "colour", "column": "team", "groups": {"a": "#ff0000", "b": "#00aa00"}}
+
+
+def test_the_map_is_drawn_2200_wide_with_a_55_pixel_margin_round_the_whole_figure():
+    out = figure.compose(block(1100, 550), "Tall", None, [], [])
+    assert figure.content_box(out) == (55, 55, out.width - 55, out.height - 55)
+    left, top, right, bottom = extent(out, BLUE)
+    assert (left, right, bottom - top) == (55, 55 + 2200, 1100), "twice the size, shape kept"
+    assert bottom == out.height - 55 and top > 55, "the title is above it and nothing is below"
+
+
+def test_a_subtitle_is_written_under_the_title_and_moves_the_map_down_fifty_pixels():
+    plain = figure.compose(block(1100, 550), "Tall", None, [], [])
+    titled = figure.compose(block(1100, 550), "Tall", "a subtitle", [], [])
+    assert extent(titled, BLUE)[1] - extent(plain, BLUE)[1] == 50
+    def between(image):
+        return image.crop((0, 55 + 70, image.width, extent(image, BLUE)[1])).convert("L").getextrema()[0]
+
+    assert between(titled) < 200, "ink between the title and the map"
+    assert between(plain) == 255
+
+
+def test_the_legend_starts_beside_the_top_of_the_map_fifty_pixels_to_its_right():
+    out = figure.compose(block(1100, 550), "Tall", None, [TEAMS], [])
+    map_box, red, green = extent(out, BLUE), extent(out, (255, 0, 0)), extent(out, (0, 170, 0))
+    assert 50 <= red[0] - map_box[2] <= 53, "the first swatch, inside its outline"
+    assert 110 <= red[1] - map_box[1] <= 130, "under the channel's heading and the column it encodes"
+    assert (green[0], green[1] - red[1]) == (red[0], 50), "one swatch under the other"
+    assert red[2] - red[0] == pytest.approx(31, abs=2) and red[3] - red[1] == pytest.approx(31, abs=2)
+
+
+def legend_ink(map_height, channels, notes):
+    """Height of everything drawn right of the map, for a map of the given height."""
+    out = figure.compose(block(2200, map_height), "Tall", None, channels, notes)
+    right_of_map = out.crop((extent(out, BLUE)[2] + 1, 0, out.width, out.height))
+    box = figure.content_box(right_of_map)
+    return box[3] - box[1]
+
+
+GROUPS = {"channel": "colour", "column": "team", "groups": {f"g{i}": "#ff0000" for i in range(6)}}
+ITEMS = {"channel": "shape", "items": [{"glyph": "square", "label": f"kind {i}", "note": "a note"}
+                                       for i in range(6)]}
+RAMP = {"channel": "size", "column": "degree", "palette": ["#ffffff", "#000000"], "range": (1, 40)}
+NOTES = ["A first note that is long enough to be wrapped onto more than a single line of the key.",
+         "A second note."] * 3
+
+
+@pytest.mark.parametrize("channels, notes", [
+    ([GROUPS, GROUPS], []), ([ITEMS, ITEMS], []), ([RAMP, GROUPS, ITEMS], []), ([RAMP], NOTES),
+    ([GROUPS], NOTES), ([], NOTES)])
+def test_a_legend_taller_than_the_map_is_drawn_whole(channels, notes):
+    # Beside a very tall map there is room for any legend; beside a short one the canvas has to
+    # be made tall enough for it. Nothing may be lost between the two.
+    assert legend_ink(100, channels, notes) == legend_ink(3000, channels, notes) > 100
+
+
+def test_each_note_adds_its_lines_to_the_legend():
+    assert legend_ink(100, [GROUPS], NOTES) > legend_ink(100, [GROUPS], NOTES[:2]) > legend_ink(100, [GROUPS], [])
+
+
+def legend_of(channel, notes=()):
+    out = figure.compose(block(1100, 550), "Tall", None, [channel], list(notes))
+    return out.crop((extent(out, BLUE)[2] + 1, 0, out.width, out.height))
+
+
+def same_picture(a, b):
+    from PIL import ImageChops
+
+    return a.size == b.size and ImageChops.difference(a, b).getbbox() is None
+
+
+@pytest.mark.parametrize("one, other", [
+    ({"channel": "colour", "groups": {"a": "#ff0000"}}, {"channel": "size", "groups": {"a": "#ff0000"}}),
+    ({"groups": {"a": "#ff0000"}}, {"channel": "colour", "groups": {"a": "#ff0000"}}),
+    ({"channel": "node SIZE", "groups": {"a": "#ff0000"}}, {"channel": "Node Size", "groups": {"a": "#ff0000"}}),
+    (TEAMS, {**TEAMS, "column": "house"}),
+    (TEAMS, {k: v for k, v in TEAMS.items() if k != "column"}),
+    (TEAMS, {**TEAMS, "groups": {"a": "#ff0000", "bbb": "#00aa00"}}),
+    (TEAMS, {**TEAMS, "stats": {"a": "12 nodes"}}),
+    ({"channel": "shape", "items": [{"glyph": "square", "label": "kin"}]},
+     {"channel": "shape", "items": [{"glyph": "square", "label": "friend"}]}),
+    ({"channel": "shape", "items": [{"glyph": "square", "label": "kin"}]},
+     {"channel": "shape", "items": [{"glyph": "star", "label": "kin"}]}),
+    ({"channel": "shape", "items": [{"glyph": "square", "label": "kin"}]},
+     {"channel": "shape", "items": [{"glyph": "square", "label": "kin", "note": "by birth"}]}),
+    ({"channel": "shape", "items": [{"glyph": "square", "label": "kin"}]},
+     {"channel": "shape", "items": [{"glyph": "square", "label": "kin", "stat": "40%"}]}),
+    ({"channel": "shape", "items": [{"glyph": "circle", "label": "kin"}]},
+     {"channel": "shape", "items": [{"label": "kin"}]}),
+    ({"channel": "size", "range": (1, 40)}, {"channel": "size", "range": (2, 40)}),
+    ({"channel": "size", "range": (1, 40)}, {"channel": "size", "range": (1, 41)}),
+    ({"channel": "size", "palette": ["#ffffff", "#000000"]}, {"channel": "size", "palette": ["#ffffff", "#ff0000"]}),
+])
+def test_what_the_legend_is_told_is_what_it_shows(one, other):
+    same = one == {"channel": "shape", "items": [{"glyph": "circle", "label": "kin"}]}
+    assert same_picture(legend_of(one), legend_of(other)) is same, "a circle is the glyph when none is named"
+
+
+def test_a_channel_named_in_lower_case_is_given_a_capital_and_any_other_is_left_as_written():
+    def headed(name):
+        return legend_of({"channel": name, "groups": {"a": "#ff0000"}})
+
+    assert same_picture(headed("colour"), headed("Colour"))
+
+
+def test_a_ramp_runs_from_its_first_colour_to_its_last_and_is_marked_low_and_high():
+    legend = legend_of({"channel": "size", "palette": ["#ff0000", "#00ff00", "#0000ff"]})
+    row = extent(legend, (255, 0, 0))[1] + 10
+    reds = [x for x in range(legend.width) if legend.getpixel((x, row)) == (255, 0, 0)]
+    blues = [x for x in range(legend.width) if legend.getpixel((x, row)) == (0, 0, 255)]
+    assert reds and blues and max(reds) < min(blues), "red at the low end, blue at the high end"
+    assert extent(legend, (0, 255, 0)) is None, "the middle colour is not part of the ramp"
+    assert max(blues) - min(reds) == pytest.approx(860 - 80, abs=3), "the bar leaves 80 px of the legend's width"
+    under = legend.crop((0, row + 25, legend.width, row + 70)).convert("L")
+    half = under.width // 2
+    assert under.crop((0, 0, half, under.height)).getextrema()[0] < 200, "'low' under the left end"
+    assert under.crop((half, 0, under.width, under.height)).getextrema()[0] < 200, "'high' under the right"
+
+
+def test_notes_are_ruled_off_from_the_channels_above_them():
+    with_note, without = legend_of(TEAMS, ["A note."]), legend_of(TEAMS)
+    assert not same_picture(with_note, without)
+    assert not same_picture(legend_of(TEAMS, ["A note."]), legend_of(TEAMS, ["Another note."]))
+    # The rule is a line across the legend, 40 px short of its width.
+    rule = extent(with_note, figure.RULE)
+    assert rule is not None and rule[2] - rule[0] == pytest.approx(860 - 40, abs=2)
+
+
+# ── small parts ───────────────────────────────────────────────────────────
+
+def test_a_font_is_the_first_candidate_that_loads_regular_unless_bold_is_asked(monkeypatch):
+    def load(path, size):
+        if "missing" in path:
+            raise OSError(path)
+        return (path, size)
+
+    monkeypatch.setattr(figure.ImageFont, "truetype", load)
+    monkeypatch.setattr(figure.ImageFont, "load_default", lambda: "built-in")
+    monkeypatch.setattr(figure, "_FONT_CANDIDATES", {
+        False: ("missing-1.ttf", "missing-2.ttf", "regular.ttf", "later.ttf"), True: ("bold.ttf",)})
+    assert figure.font(20) == ("regular.ttf", 20)
+    assert figure.font(20, True) == ("bold.ttf", 20)
+    monkeypatch.setattr(figure, "_FONT_CANDIDATES", {False: ("missing-1.ttf",), True: ("missing-2.ttf",)})
+    assert figure.font(20) == "built-in"
+
+
+def test_a_very_small_cross_still_fits_its_circle():
+    cross = figure.glyph_outline("cross", 0.0, 0.0, 1.0)
+    assert max(math.hypot(x, y) for x, y in cross) == pytest.approx(0.5)
+
+
+def test_nodes_left_out_of_the_boxes_do_not_stop_the_ones_after_them():
+    nodes = [{"x": 1.0, "y": 1.0, "attributes": {}},
+             {"x": math.nan, "y": 0.0, "attributes": {"team": "red"}},
+             {"x": 100.0, "y": 200.0, "attributes": {"team": "red"}},
+             {"x": 1.0, "y": 1.0},
+             {"x": 300.0, "y": 50.0, "attributes": {"team": "blue"}}]
+    assert figure.group_boxes(nodes, "team", lambda x, y: (x, y)) == {
+        "red": (70, 170, 130, 230), "blue": (270, 20, 330, 80)}
+
+
+def test_a_colour_with_a_letter_past_f_is_not_a_hex_colour():
+    assert figure._rgb("#0000gg") == (153, 153, 153)
+    assert figure._rgb("#00gg00") == (153, 153, 153)
+
+
+@pytest.mark.parametrize("mode", ["L", "P", "RGBA"])
+def test_the_hit_rate_reads_an_image_of_any_mode_as_colours(mode):
+    nodes = [{"x": float(i), "y": 3.0} for i in range(10)]
+    image = dots([(i, 3) for i in range(0, 10, 2)]).convert(mode)
+    assert figure.transform_hit_rate(image, nodes, lambda x, y: (x, y)) == 0.5
+
+
+# ── the legend is read top to bottom ──────────────────────────────────────
+
+MAGENTA = (255, 0, 255)
+MARKER = {"channel": "marker", "groups": {"m": "#ff00ff"}}
+
+
+def marker_top(*above, notes=()):
+    """Where a magenta swatch lands when the given channels are drawn above it."""
+    out = figure.compose(block(1100, 550), "Tall", None, [*above, MARKER], list(notes))
+    return extent(out, MAGENTA)[1]
+
+
+@pytest.mark.parametrize("part, room", [
+    ({}, 0),
+    ({"column": "team"}, 40),
+    ({"groups": {"a": "#ff0000"}}, 50),
+    ({"groups": {"a": "#ff0000", "b": "#00aa00", "c": "#0000aa"}}, 150),
+    ({"items": [{"glyph": "square", "label": "kin"}]}, 78),
+    ({"items": [{"glyph": "square", "label": "kin"}, {"glyph": "star", "label": "friend"}]}, 156),
+    ({"palette": ["#ffffff", "#000000"]}, 80),
+    ({"range": (1, 40)}, 50),
+    ({"column": "degree", "palette": ["#ffffff", "#000000"], "range": (1, 40)}, 170),
+])
+def test_each_part_of_a_channel_takes_its_own_room_and_pushes_the_rest_down(part, room):
+    # A channel with only a heading takes 46 px for the heading and 26 px after it.
+    assert marker_top({"channel": "first"}) - marker_top() == 72
+    assert marker_top({"channel": "first", **part}) - marker_top({"channel": "first"}) == room
+
+
+def test_a_shape_is_drawn_in_its_own_row_inside_the_legends_edge():
+    shapes = {"channel": "shape", "items": [{"glyph": "square"}]}
+    out = figure.compose(block(1100, 550), "Tall", None, [MARKER, shapes], [])
+    legend = out.crop((extent(out, BLUE)[2] + 1, 0, out.width, out.height))
+    left, top, _, _ = extent(legend, MAGENTA)
+    # The swatch's row is 50 px and its channel ends with 26 px; the next heading takes 46 px.
+    row = top - 1 + 50 + 26 + 46
+    glyph = figure.content_box(legend.crop((0, row, legend.width, legend.height)))
+    assert glyph[0] >= left - 1, "no further left than the swatches above it"
+    assert 0 <= glyph[1] <= 12 and 30 <= glyph[3] - glyph[1] <= 50, "in its own row, not over the heading"
+
+
+def test_a_channel_with_no_name_is_headed_channel():
+    groups = {"a": "#ff0000"}
+    assert same_picture(legend_of({"groups": groups}), legend_of({"channel": "channel", "groups": groups}))
+
+
+def test_notes_come_under_their_rule_one_line_after_another():
+    def rule_and_text(notes):
+        legend = legend_of(TEAMS, notes)
+        rule = extent(legend, figure.RULE)
+        under = figure.content_box(legend.crop((0, rule[3] + 1, legend.width, legend.height)))
+        return rule, under, legend
+
+    rule, under, legend = rule_and_text(["One."])
+    green = extent(legend, (0, 170, 0))
+    assert rule[1] == green[1] - 1 + 50 + 26, "the rule follows the last channel (a swatch's fill starts a pixel inside it)"
+    assert 10 <= under[1] <= 40, "the first note starts a little under the rule"
+    _, two, _ = rule_and_text(["One.", "One."])
+    _, three, _ = rule_and_text(["One.", "One.", "One."])
+    assert (two[3] - under[3], three[3] - two[3]) == (36, 36), "30 px a line and 6 px between notes"
+
+
+@pytest.mark.parametrize("one, other", [
+    ({"groups": {"a": "#ff0000"}, "stats": {"a": "12 nodes"}}, {"groups": {"a": "#ff0000"}, "stats": {"a": "7 nodes"}}),
+    ({"items": [{"glyph": "square", "label": "kin", "note": "by blood"}]},
+     {"items": [{"glyph": "square", "label": "kin", "note": "by marriage"}]}),
+    ({"items": [{"glyph": "square", "label": "kin", "stat": "12 ties"}]},
+     {"items": [{"glyph": "square", "label": "kin", "stat": "7 ties"}]}),
+    ({"items": [{"glyph": "square", "label": "kin"}]}, {"items": [{"glyph": "square"}]}),
+])
+def test_a_count_or_a_note_beside_a_legend_entry_is_the_one_it_was_given(one, other):
+    assert not same_picture(legend_of(one), legend_of(other))
+
+
+def test_an_entry_with_no_label_has_nothing_written_beside_its_shape():
+    bare = legend_of({"items": [{"glyph": "square"}]})
+    assert same_picture(bare, legend_of({"items": [{"glyph": "square", "label": ""}]}))
+
+
+def test_a_label_and_its_note_are_written_to_the_right_of_their_shape():
+    shape = legend_of({"items": [{"glyph": "square"}]})
+    labelled = legend_of({"items": [{"glyph": "square", "label": "kin", "note": "by blood"}]})
+    assert figure.content_box(labelled)[2] > figure.content_box(shape)[2]
+    assert figure.content_box(labelled)[0] == figure.content_box(shape)[0]
+
+
+def test_a_second_line_of_subtitle_is_written_34_pixels_under_the_first():
+    def words(subtitle):
+        out = figure.compose(block(1100, 550), "Tall", subtitle, [], [])
+        return figure.content_box(out.crop((0, 100, out.width, extent(out, BLUE)[1])))
+
+    one, two = words("subtitle"), words(" ".join(["subtitle"] * 20))
+    assert two[1] == one[1] and two[3] - one[3] == 34

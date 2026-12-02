@@ -365,3 +365,109 @@ def test_a_hub_is_found_by_whichever_name_the_column_goes_by():
            '<node id="q"><attvalues><attvalue for="modularity_class" value="0"/></attvalues></node></nodes>'
            '<edges><edge source="p" target="q"/><edge source="p" target="p"/></edges></graph></gexf>')
     assert pick_cluster_hubs(parse_gexf(doc), "modularity_class") == {"0": "p"}
+
+
+# ── cases a second mutation run still let through ─────────────────────────
+
+def test_two_nodes_of_one_size_are_already_told_to_size_by_a_ranking():
+    out = analyze_graph(graph([node("a", 0, 0, 10, "rgb(1,1,1)"), node("b", 50, 0, 10, "rgb(2,2,2)")]))
+    assert len(warned(out, "all nodes are the same size")) == 1
+    assert warned(analyze_graph(graph([node("a")])), "all nodes are the same size") == []
+
+
+def stretched_cloud():
+    """cloud_with_far_nodes with awkward lengths, so every figure has to be rounded.
+
+    The x nodes run to 8 * 1.111 = 8.888, which is now the 90th-percentile distance, so the
+    outlier line is 44.44. The far nodes sit at 40.26 (kept) and 45.67 (an outlier).
+    """
+    nodes = cloud_with_far_nodes()
+    for n in nodes:
+        n["x"] *= 1.111
+        if n["key"] == "far40":
+            n["y"] = 40.26
+        if n["key"] == "far45":
+            n["y"] = 45.67
+    return nodes
+
+
+def test_the_extent_is_given_to_one_decimal_and_its_shape_to_two():
+    extent = analyze_graph(graph(stretched_cloud()))["extent"]
+    assert extent["outliers"] == {"count": 1, "nodes": ["far45"]}
+    # Whole layout: 8.888 wide, 45.67 tall, 8.888 / 45.67 = 0.1946.
+    assert (extent["width"], extent["height"], extent["aspect"]) == (8.9, 45.7, 0.19)
+    # Main cloud: 8.888 wide, 40.26 tall, 8.888 / 40.26 = 0.2208.
+    assert extent["robust"] == {"width": 8.9, "height": 40.3, "aspect": 0.22}
+    assert all(isinstance(extent[k], float) for k in ("width", "height"))
+
+
+def test_a_tall_layout_is_measured_by_its_height_when_judging_over_spread():
+    # 10 wide and 5000 tall: a size-20 node is 0.4% of the long side.
+    out = analyze_graph(graph([node("a", 0, 0, 20), node("b", 10, 5000, 15)]))
+    assert len(warned(out, "over-spread")) == 1 and "layout extent (5000)" in warned(out, "over-spread")[0]
+
+
+def test_nodes_stacked_on_one_point_are_measured_against_an_extent_of_one():
+    # No extent at all counts as 1, so a node of 0.015 is 1.5% of it: not over-spread.
+    out = analyze_graph(graph([node("a", 5, 5, 0.015), node("b", 5, 5, 0.012)]))
+    assert warned(out, "over-spread") == []
+
+
+def test_over_spread_goes_by_the_largest_node_not_the_second_smallest():
+    def three(sizes):
+        return analyze_graph(graph([node(k, x, 0, s) for k, x, s in zip("abc", (0, 500, 1000), sizes, strict=True)]))
+
+    assert warned(three([1, 1, 60]), "over-spread") == [], "60 is 6% of 1000"
+    assert "largest node (5)" in warned(three([1, 2, 5]), "over-spread")[0]
+
+
+def test_the_report_says_whether_the_graph_is_directed_and_assumes_not_when_unsaid():
+    nodes = [node("a"), node("b", 50)]
+    assert analyze_graph({"nodes": nodes, "edges": [], "directed": True})["directed"] is True
+    assert analyze_graph({"nodes": nodes, "edges": [], "directed": False})["directed"] is False
+    assert analyze_graph({"nodes": nodes, "edges": []})["directed"] is False
+
+
+def test_a_column_no_node_has_a_value_in_is_reported_not_divided_by():
+    out = analyze_graph(graph(spread(4), [("n0", "n1")]), partition_column="team")
+    report = out["partition"]
+    assert (report["groups"], report["within_fraction"], report["random_baseline"]) == (0, 0.0, 0)
+    assert report["ratio_vs_random"] == 0.0 and report["verdict"] == "undetermined"
+    assert report["edges_left_out"] == 1
+
+
+def test_the_chance_baseline_is_given_to_three_decimals():
+    # One in a, two in b: (1/3)^2 + (2/3)^2 = 0.5556.
+    report = partition(teams({"a": 1, "b": 2}), [("a0", "b0")])
+    assert report["partition"]["random_baseline"] == 0.556
+
+
+def test_the_grouping_report_says_how_far_apart_the_groups_are_drawn():
+    def drawn(gap):
+        nodes = [node(f"a{i}", i % 4, i // 4, 10 + i, team="a") for i in range(12)]
+        nodes += [node(f"b{i}", gap + i % 4, i // 4, 10 + i, team="b") for i in range(12)]
+        return partition(nodes, [("a0", "a1")])["partition"]["separation"]
+
+    apart, mixed = drawn(1000), drawn(0)
+    assert apart is not None and apart < 0.05, "two tight groups a thousand units apart"
+    assert mixed == pytest.approx(1.0, abs=0.25), "two groups drawn on top of each other"
+    assert partition(teams({"a": 3, "b": 3}), [("a0", "a1")])["partition"]["separation"] is None
+
+
+def test_a_hubs_ties_count_once_each_whichever_end_it_is_on():
+    # receiver is named by two ties; sender names one. sender is larger, so it would win a draw.
+    nodes = [node("receiver", size=10, team="a"), node("sender", size=50, team="a"),
+             node("x"), node("y"), node("z")]
+    edges = [("x", "receiver"), ("y", "receiver"), ("sender", "z")]
+    assert pick_cluster_hubs(graph(nodes, edges), "team") == {"a": "receiver"}
+
+
+def test_a_node_with_no_ties_has_degree_zero_when_hubs_are_picked():
+    # tied has one tie; alone has none but is larger, so it would win if it were given one.
+    nodes = [node("alone", size=50, team="a"), node("tied", size=10, team="a"), node("other")]
+    assert pick_cluster_hubs(graph(nodes, [("tied", "other")]), "team") == {"a": "tied"}
+
+
+def test_a_node_outside_every_group_does_not_end_the_search_for_hubs():
+    nodes = [node("ungrouped"), node("a1", team="a"), node("b1", team="b")]
+    assert pick_cluster_hubs(graph(nodes), "team") == {"a": "a1", "b": "b1"}
