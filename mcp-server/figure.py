@@ -333,16 +333,17 @@ def compose(map_image: Image.Image, title: str, subtitle: str | None,
     scaled = map_image.convert("RGB")
     scaled = scaled.resize((map_width, max(1, int(scaled.height * map_width / scaled.width))),
                            Image.Resampling.LANCZOS)
-    top = 215 if subtitle else 165
+    lines = _wrap(subtitle, 150) if subtitle else []
+    # Room for two subtitle lines, and 34 px for each line past them.
+    top = 215 + 34 * max(0, len(lines) - 2) if lines else 165
     height = max(scaled.height + top, _legend_height(channels, notes) + top) + pad
     width = pad + map_width + 50 + legend_width + pad
     canvas = Image.new("RGB", (width, height), "white")
     canvas.paste(scaled, (pad, top))
     draw = ImageDraw.Draw(canvas)
     draw.text((pad, 56), title, font=font(54, True), fill=INK)
-    if subtitle:
-        for i, line in enumerate(_wrap(subtitle, 150)):
-            draw.text((pad, 126 + i * 34), line, font=font(26), fill=(95, 95, 103))
+    for i, line in enumerate(lines):
+        draw.text((pad, 126 + i * 34), line, font=font(26), fill=(95, 95, 103))
     _draw_legend(canvas, pad + map_width + 50, top + 35, legend_width, channels, notes)
 
     box = content_box(canvas)
@@ -358,13 +359,14 @@ def detail_page(map_image: Image.Image, boxes: dict[str, tuple[int, int, int, in
     items = list(boxes.items())
     rows = max(1, math.ceil(len(items) / columns))
     width = pad + columns * (cell + 50) + pad
-    top = 250 if subtitle else 190
+    lines = _wrap(subtitle, 150) if subtitle else []
+    # Room for three subtitle lines, and 34 px for each line past them.
+    top = 250 + 34 * max(0, len(lines) - 3) if lines else 190
     canvas = Image.new("RGB", (width, top + rows * (cell + 90) + pad), "white")
     draw = ImageDraw.Draw(canvas)
     draw.text((pad, 56), title, font=font(52, True), fill=INK)
-    if subtitle:
-        for i, line in enumerate(_wrap(subtitle, 150)):
-            draw.text((pad, 124 + i * 34), line, font=font(26), fill=(95, 95, 103))
+    for i, line in enumerate(lines):
+        draw.text((pad, 124 + i * 34), line, font=font(26), fill=(95, 95, 103))
     source = map_image.convert("RGB")
     for i, (name, box) in enumerate(items):
         left, top_, right, bottom = box

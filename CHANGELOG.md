@@ -63,6 +63,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   values (keyed `title (id)`) instead of merging.
 - Legends read swatches from colours with an alpha channel (`rgba(...)`); such a group was left
   without a swatch.
+- `gephi_export_figure` no longer draws a long subtitle over the map. Room was set aside for two
+  subtitle lines (three on the detail page), and a subtitle that wrapped further ran into the
+  map or under the magnified crops; the map now moves down by each extra line.
+- The update check reads a short version as having zeros for its missing parts, so `1` is the
+  same as `1.0.0`; before, `1` counted as older than `1.0.0` and an update was announced.
 - `gephi_whatif` no longer deletes its scratch copy when the person's own workspace was closed
   while it ran. The copy was then the current workspace and possibly the last copy of the
   graph. It is now kept and renamed `what-if copy, edited: <name>`, and `cleanup.scratch_kept`

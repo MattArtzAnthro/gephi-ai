@@ -63,7 +63,9 @@ class Ledger:
         self.earlier: list[dict[str, Any]] = []
 
     def reset(self) -> None:
-        """Forget everything. The ledger describes one graph; a different graph is a new record."""
+        """Forget the current graph's entries. The ledger describes one graph; a different graph
+        is a new record. Earlier sections (`earlier`) are kept: start_new_graph files the record
+        there before calling this."""
         self.entries = []
 
     def start_new_graph(self, ended_by: str) -> None:

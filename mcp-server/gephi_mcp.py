@@ -128,16 +128,19 @@ _freshness_cache: dict[str, Any] = {}  # checked once per plugin and Gephi versi
 
 
 def _semver(v: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:3])
+    """The first three numbers in a version, a missing part read as 0 ("1" is 1.0.0); empty
+    when the version holds no number it can read."""
+    try:
+        parts = [int(x) for x in re.findall(r"\d+", str(v))[:3]]
+    except ValueError:  # more digits than Python will read as an int: cannot tell
+        return ()
+    return tuple(parts + [0] * (3 - len(parts))) if parts else ()
 
 
 def _is_behind(installed: str | None, latest: str | None) -> bool:
     if not installed or not latest:
         return False
-    try:
-        have, want = _semver(installed), _semver(latest)
-    except Exception:
-        return False
+    have, want = _semver(installed), _semver(latest)
     # A version with no number in it cannot be compared, so it is not "behind": we cannot tell.
     return bool(have) and bool(want) and have < want
 
@@ -3541,7 +3544,8 @@ def _detail_page(map_image: Any, graph: dict | None, column: str):
 
     to_pixel = _figure.position_transform(nodes, _figure.content_box(map_image))
     if to_pixel is None:
-        return None, "Detail page skipped: node positions have no extent to map onto the image."
+        return None, ("Detail page skipped: the node positions have no extent to map onto the "
+                      "image, or the drawn area is too small to hold the largest node.")
 
     hit = _figure.transform_hit_rate(map_image, nodes, to_pixel)
     if hit < 0.5:

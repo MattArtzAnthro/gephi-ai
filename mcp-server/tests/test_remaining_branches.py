@@ -71,9 +71,11 @@ def test_undo_availability_is_added_to_a_reply_and_a_non_reply_is_passed_on():
 
 # ── the scratch copy of gephi_whatif ──────────────────────────────────────
 
-async def test_cleanup_deletes_the_scratch_copy_even_when_the_original_is_gone(monkeypatch):
-    """With the original workspace no longer listed there is nowhere to switch back to: no
-    switch is sent, the reply does not claim a return, and the copy is still deleted."""
+async def test_cleanup_keeps_the_copy_when_the_original_is_gone(monkeypatch):
+    """With the original workspace no longer listed there is nowhere to switch back to, and the
+    copy may be the last copy of the graph: no switch is sent, nothing is deleted, and the reply
+    claims neither a return nor a deletion. (A copy with what-if edits is also renamed; see
+    test_whatif_original_gone.py.)"""
     calls = []
 
     async def request(method, endpoint, params=None, json_data=None, timeout=None):
@@ -86,9 +88,8 @@ async def test_cleanup_deletes_the_scratch_copy_even_when_the_original_is_gone(m
 
     info = await gephi_mcp._cleanup_scratch(scratch_id=9, orig_id=3)
 
-    assert info == {"scratch_deleted": True, "returned_to_workspace_id": None}
-    assert [c[1] for c in calls] == ["/workspace/list", "/workspace/list", "/workspace/delete"]
-    assert calls[-1][2] == {"index": "1"}, "deleted by its position in the list, found by id"
+    assert info == {"scratch_deleted": False, "returned_to_workspace_id": None}
+    assert [c[1] for c in calls] == ["/workspace/list", "/workspace/list"]
 
 
 async def test_cleanup_returns_to_the_original_before_deleting_the_copy(monkeypatch):

@@ -38,14 +38,15 @@ def _radial_fan(members, adj, indeg, size_of):
                 depth[v] = depth[u] + 1
                 parent[v] = u
                 order.append(v)
-    for m in members:  # safety net; a community should be internally connected
+    # A community read from a column need not be connected inside itself: a member whose only
+    # ties leave it, a pair tied only to each other, or a member with no ties is never reached
+    # by the walk from the hub (ties are read in both directions, so direction is not why).
+    for m in members:
         if m not in depth:
             depth[m] = 1
             parent[m] = root
-            # Must join `order` too. Every structure below (kids, leaves, by_depth) is built
-            # by iterating it, and three sites index leaves[] directly. On a directed graph
-            # the BFS routinely fails to reach every member, so this branch is the norm, not
-            # the exception, and omitting the append raised KeyError.
+            # Must join `order` too: kids, leaves and by_depth are built by iterating it, and
+            # three sites index leaves[] directly, so leaving it out raised KeyError.
             order.append(m)
 
     kids = {}
