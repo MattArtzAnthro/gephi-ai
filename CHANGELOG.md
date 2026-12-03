@@ -209,6 +209,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   With every node in one group, every tie is inside it and chance says the same (a within-group
   share of 100% against a baseline of 100%), and that passed the "60% of ties inside" test. The
   verdict is now `undetermined`, with a warning that the column has no groups to judge.
+- `gephi_text_to_network` given one document no longer lists every word in
+  `self_referential_candidates`. A single string is one document, so every word was in 1 of 1
+  and was flagged at a `document_ratio` of 1.0 as a word present in most documents, and
+  `exclude_self_referential` then dropped the whole vocabulary ("No words survived"). A share of
+  documents needs more than one: with one, nothing is flagged and nothing is dropped.
 
 ### Changed
 

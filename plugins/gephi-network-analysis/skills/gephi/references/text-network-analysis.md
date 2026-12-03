@@ -115,7 +115,8 @@ share of documents clears `self_referential_threshold` (default 0.5, present in
 at least half the corpus), worst first. Check this list before styling by size
 or degree, as you check `stats.pos_filter_applied`. Add flagged words to
 `extra_stopwords` and rebuild, or set `exclude_self_referential=True` to drop
-them automatically.
+them automatically. The check needs several documents: text passed as one
+string is one document, where every word is in 1 of 1, so nothing is flagged.
 
 **On a large full-text corpus, a high `min_word_frequency` alone makes this
 worse.** A high count floor without a document-frequency ceiling selects FOR
