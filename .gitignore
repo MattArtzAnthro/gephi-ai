@@ -41,3 +41,9 @@ mutants/
 
 # Lean build output
 formal/.lake/
+
+# Eclipse project files (written when the IDE imports the Maven project)
+gephi-ai-plugin/.classpath
+gephi-ai-plugin/.factorypath
+gephi-ai-plugin/.project
+gephi-ai-plugin/.settings/
