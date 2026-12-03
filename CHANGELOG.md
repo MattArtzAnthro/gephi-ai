@@ -205,6 +205,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   doubled: the karate club read 0.294 stored once and 0.677 stored both ways, which turned
   "about twice as clustered as chance" into "less clustered than chance". Repeated ties and
   self-loops moved it too. A graph with one tie per pair and no direction reads as before.
+- `gephi_visual_qa` no longer calls a column with one group a `strong` match to the topology.
+  With every node in one group, every tie is inside it and chance says the same (a within-group
+  share of 100% against a baseline of 100%), and that passed the "60% of ties inside" test. The
+  verdict is now `undetermined`, with a warning that the column has no groups to judge.
 
 ### Changed
 

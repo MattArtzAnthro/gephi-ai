@@ -407,6 +407,13 @@ def analyze_graph(graph: dict, partition_column: str | None = None,
             warnings.append(
                 f"no tie joins two nodes that both have a value in '{partition_column}', so "
                 "whether it matches the topology cannot be judged")
+        elif len(shares) == 1:
+            # One group holds every tie, and chance says the same (a share of 1 against a
+            # baseline of 1): the column tells no two nodes apart, so nothing can match.
+            verdict = "undetermined"
+            warnings.append(
+                f"every node with a value in '{partition_column}' has the same one, so there "
+                "are no groups to judge against the topology")
         elif fraction >= 0.6 or ratio >= 3:
             verdict = "strong"
         elif ratio >= 1.5:
