@@ -2698,11 +2698,13 @@ async def _compute_profile(include_slow: bool = False) -> dict:
             if k in cc:
                 profile["clustering_coefficient"] = cc[k]
                 break
-    # Observed / configuration-model expectation: the baseline-relative verdict.
+    # Observed over the configuration model's expectation: a rough guide only, since Gephi's
+    # figure averages each node's clustering while the expectation is for transitivity.
     expected = profile.get("clustering_expected_random", 0)
     observed = profile.get("clustering_coefficient")
     if observed is not None and expected:
         profile["clustering_vs_random"] = round(float(observed) / expected, 2)
+        profile["clustering_vs_random_note"] = _CLUSTERING_RATIO_NOTE
     if include_slow and profile["nodes"] <= 3000:
         dist = await gephi.request("POST", "/statistics/avg-path-length", json_data={})
         if dist.get("success"):
@@ -2711,6 +2713,13 @@ async def _compute_profile(include_slow: bool = False) -> dict:
             if "average_path_length" in dist:
                 profile["distance"]["avg_path_length"] = dist["average_path_length"]
     return _carry_filter_warning(exported, profile)
+
+
+_CLUSTERING_RATIO_NOTE = (
+    "A rough ratio: Gephi's average clustering (each node's own, averaged) over the clustering a "
+    "random graph with these degrees is expected to have overall (transitivity). The two "
+    "measures part ways on graphs with hubs, so read it as a rough guide; "
+    "gephi_compare_to_random tests clustering against chance.")
 
 
 @_tool(name="gephi_profile_graph")
@@ -2730,10 +2739,12 @@ async def gephi_profile_graph(include_slow: bool = False) -> str:
     run gephi_community_stability; a partition already in modularity_class is put back
     afterwards) and clustering coefficient with its
     random-graph expectation
-    (clustering_vs_random is the verdict: observed/expected for this exact
-    degree sequence, counting each node's distinct neighbours whichever way and
-    however often the ties are stored — quote the ratio, never the raw
-    coefficient alone).
+    (clustering_vs_random is a rough ratio, observed over expected for this
+    exact degree sequence, counting each node's distinct neighbours whichever
+    way and however often the ties are stored; it divides average clustering
+    by expected transitivity, two different measures, so quote it as rough,
+    never the raw coefficient alone, and use gephi_compare_to_random to test
+    clustering against chance).
     Auto-raised flags (fragmentation, hub dominance, likely hairball,
     heavy-tailed weights, strong disassortativity, mostly one-way ties) each name their fix — act
     on them before choosing layout parameters. One call = one approval prompt

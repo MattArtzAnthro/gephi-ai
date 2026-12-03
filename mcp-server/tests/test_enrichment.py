@@ -242,6 +242,32 @@ async def test_profile_reports_clustering_vs_random_ratio(rec):
     assert out["clustering_vs_random"] == pytest.approx(2.0, rel=1e-3)
 
 
+async def test_the_clustering_ratio_comes_labelled_as_a_rough_one(rec):
+    """The ratio divides Gephi's average of each node's clustering by the random graph's
+    expected share of closed triads overall: two measures that part ways on hub-heavy graphs.
+    It was called "the verdict"; it is a rough guide, and the test against chance is another
+    tool."""
+    rec.responses = [
+        {"success": True, "content": GEXF_STAR},
+        {"success": True, "modularity": 0.4, "communities": 2},
+        {"success": True, "average_clustering_coefficient": 0.5625},
+    ]
+    out = json.loads(await gephi_mcp.gephi_profile_graph())
+    note = out["clustering_vs_random_note"]
+    assert note.startswith("A rough ratio")
+    assert "gephi_compare_to_random" in note
+
+
+async def test_no_ratio_no_note(rec):
+    rec.responses = [
+        {"success": True, "content": GEXF_STAR},
+        {"success": True, "modularity": 0.4, "communities": 2},
+        {"success": False, "error": "no clustering"},
+    ]
+    out = json.loads(await gephi_mcp.gephi_profile_graph())
+    assert "clustering_vs_random" not in out and "clustering_vs_random_note" not in out
+
+
 # Response shapes as Gephi 0.11.3 returns them (recorded live), not as the code hopes they are.
 GEPHI_MODULARITY = {"success": True, "statistic": "Modularity", "modularity": 0.55}
 GEPHI_CLUSTERING = {"success": True, "average_clustering_coefficient": 0.5625}
