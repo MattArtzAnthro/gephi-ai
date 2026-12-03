@@ -496,7 +496,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_compare_partitions
 - **Method**: reads the graph and compares two groupings of the same nodes; writes nothing
 - **Params**: `{column: str, against: str}`: node columns by id or by the title shown in Gephi
-- **Returns**: `{success, column, against, compared, left_out, adjusted_rand, normalized_mutual_information, table: {group: {value: count}}, groups: [{group, size, mostly, share}]}`
+- **Returns**: `{success, column, against, compared, left_out, adjusted_rand, normalized_mutual_information, table: {group: {value: count}}, groups: [{group, size, mostly, share, tied?}]}`; `tied` lists the values that tie for most common, and then `mostly` is only the first by name
 - **Notes**: for "do the detected communities match the factions, departments, or sites?". Read `groups` first: for each group in `column`, the `against` value most of its members hold and the share that do. `adjusted_rand` is 1 for the same grouping and about 0 for chance, and can go below 0 (Hubert and Arabie 1985); `normalized_mutual_information` runs from 0 (one grouping says nothing about the other) to 1 (Danon et al. 2005). Group names do not matter. State no verdict from a score alone, and check community stability before reading detected groups.
 
 ### gephi_compare_nodes

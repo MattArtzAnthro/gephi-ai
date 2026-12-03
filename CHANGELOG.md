@@ -42,6 +42,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_compare_partitions` reports a tie for the most common value.** When two known values
+  were held by equally many members of a detected group, it named the later one by name as what
+  the group "mostly" holds, a winner the data does not pick. A tied group now lists every tied
+  value under `tied`, and `mostly` is the first by name.
 - **`gephi_text_to_network` flags no word from two documents.** With two documents every word is
   in at least half of them, so the default threshold listed the whole vocabulary as
   self-referential, and `exclude_self_referential` emptied the graph. The check now needs at

@@ -13,10 +13,18 @@ def test_groups_are_ordered_by_size_then_name():
     assert [g["size"] for g in groups] == [3, 1, 1]
 
 
-def test_tied_known_values_resolve_to_the_last_by_name():
-    """When two known values tie in a group, the later name is reported as 'mostly'."""
-    groups = compare_partitions([("g", "x"), ("g", "y")])["groups"]
-    assert groups == [{"group": "g", "size": 2, "mostly": "y", "share": 0.5}]
+def test_tied_known_values_are_reported_as_a_tie():
+    """When known values tie in a group, naming one of them as what the group 'mostly' holds
+    picks a winner the data does not: the tie is listed, and 'mostly' is the first by name."""
+    groups = compare_partitions([("g", "y"), ("g", "x"), ("g", "z"), ("g", "z"), ("g", "x"),
+                                 ("g", "w")])["groups"]
+    assert groups == [{"group": "g", "size": 6, "mostly": "x", "share": 2 / 6,
+                       "tied": ["x", "z"]}]
+
+
+def test_a_group_with_one_most_common_value_lists_no_tie():
+    groups = compare_partitions([("g", "x"), ("g", "x"), ("g", "y")])["groups"]
+    assert "tied" not in groups[0]
 
 
 def test_group_entries_report_size_and_share_of_the_modal_value():

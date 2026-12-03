@@ -45,8 +45,12 @@ def compare_partitions(pairs: Iterable[tuple[Any, Any]]) -> dict[str, Any]:
 
     groups = []
     for a, size in sorted(rows.items(), key=lambda item: (-item[1], item[0])):
-        mostly, count = max(table[a].items(), key=lambda item: (item[1], item[0]))
-        groups.append({"group": a, "size": size, "mostly": mostly, "share": count / size})
+        count = max(table[a].values())
+        top = sorted(value for value, c in table[a].items() if c == count)
+        entry: dict[str, Any] = {"group": a, "size": size, "mostly": top[0], "share": count / size}
+        if len(top) > 1:
+            entry["tied"] = top  # no one value is the most common, so none is named alone
+        groups.append(entry)
 
     return {
         "compared": n,

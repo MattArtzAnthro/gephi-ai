@@ -4539,7 +4539,8 @@ async def gephi_compare_partitions(column: str, against: str) -> str:
     column and against are node columns, by id or by the title shown in Gephi (for example
     column="modularity_class", against="department"). Returns:
     - groups: for each group in `column`, the `against` value most of its members hold and the
-      share that do. Read this first; it says which detected group matches what.
+      share that do. Read this first; it says which detected group matches what. When values
+      tie, `tied` lists them all and `mostly` is only the first by name: report the tie.
     - table: how many nodes fall in each combination.
     - adjusted_rand: how often two nodes grouped together in one are together in the other,
       corrected for chance: 1 is the same grouping, about 0 is what chance gives, and it can
