@@ -1737,11 +1737,13 @@ async def gephi_size_by_ranking(column: str, min_size: float = 10, max_size: flo
         refused = await _needs_plugin((1, 4, 0), "A size cap")
         if refused:
             return fmt(refused)
-    return _fmt_styled(await gephi.request("POST", "/appearance/ranking/size",
-                                           json_data=_body(column=column, min_size=min_size,
-                                                           max_size=max_size, cap=cap)),
-                       "size_by_ranking", column=column,
-                       min_size=min_size, max_size=max_size, cap=cap)
+    resp = await gephi.request("POST", "/appearance/ranking/size",
+                               json_data=_body(column=column, min_size=min_size,
+                                               max_size=max_size, cap=cap))
+    ranked = resp if isinstance(resp, dict) else {}
+    return _fmt_styled(resp, "size_by_ranking", column=column,
+                       min_size=min_size, max_size=max_size, cap=cap,
+                       min_value=ranked.get("min_value"), max_value=ranked.get("max_value"))
 
 
 # ─── Reading the graph ───────────────────────────────────────
@@ -3349,7 +3351,8 @@ async def gephi_export_legend(file: str) -> str:
 
     A Gephi export is coloured circles with no key. This draws the key from the mappings applied
     in this session: which column each visual channel encodes, the groups and their swatches, and
-    the range a size mapping spans. Swatch colours are read back from the graph, because Gephi
+    the column values a size mapping runs between (Gephi reports them; a key whose values are
+    unknown says "low to high", and an edge width key always does). Swatch colours are read back from the graph, because Gephi
     assigns a palette itself when none is given and never reports which one.
 
     An edge colour key is drawn only while the export draws edges in their own colour (preview

@@ -42,6 +42,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **A legend's size key shows the column's values, not the drawn sizes.** `gephi_export_legend`
+  and `gephi_export_figure` wrote the node sizes, 10 to 100 by default, under the column's name,
+  where they read as its values: a degree ranking from 1 to 34 was keyed "10 to 100". The key now
+  shows the lowest and highest values Gephi ranked, up to the cap when there is one. Where the
+  values are unknown, and for edge width, which Gephi does not report, it says "low to high".
 - **`gephi_compare_to_random` says what its directed rewiring can reach.** It said the rewired
   graphs are drawn uniformly from every graph with the same degrees. A swap of two directed ties
   cannot reverse a three-node cycle, so in theory a graph with those degrees can be out of reach;

@@ -68,6 +68,14 @@ async def test_sizing_by_a_ranking_records_its_range(rec):
     assert item["range"] == [8, 44]
 
 
+async def test_sizing_by_a_ranking_records_the_values_gephi_ranked(rec):
+    """The legend keys a size to the column's values, which only Gephi's reply knows."""
+    rec.responses.append({"success": True, "min_value": 1.0, "max_value": 34.0})
+    await gephi_mcp.gephi_size_by_ranking(column="Degree", min_size=8, max_size=44)
+
+    assert gephi_mcp.LEDGER.legend_items()[0]["values"] == [1.0, 34.0]
+
+
 async def test_a_layout_is_recorded_for_the_methods_note(rec):
     await gephi_mcp.gephi_run_layout(algorithm="ForceAtlas2", iterations=300)
 

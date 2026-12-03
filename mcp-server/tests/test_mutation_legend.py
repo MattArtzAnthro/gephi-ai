@@ -22,8 +22,9 @@ SVG = "{http://www.w3.org/2000/svg}"
 GROUPS = {"channel": "node colour", "column": "team", "groups": {"red": "#ff0000", "blue": "#0000ff",
                                                                 "green": "#00ff00"}}
 BAR = {"channel": "node colour", "column": "score", "palette": ["#111111", "#222222", "#333333"]}
-SIZES = {"channel": "node size", "column": "degree", "range": [4, 40]}
-CAPPED = {"channel": "node size", "column": "degree", "range": [4, 40], "cap": 25.0}
+SIZES = {"channel": "node size", "column": "degree", "range": [4, 40], "values": [1.0, 34.0]}
+CAPPED = {"channel": "node size", "column": "degree", "range": [4, 40], "values": [1.0, 34.0],
+          "cap": 25.0}
 WIDTHS = {"channel": "edge width", "column": "weight", "range": [1, 6]}
 EVERY = [GROUPS, BAR, SIZES, CAPPED, WIDTHS]
 
@@ -243,16 +244,35 @@ def test_node_size_is_keyed_by_a_small_and_a_large_circle_then_the_range():
     assert float(small.get("r")) < float(large.get("r"))
     assert small.get("cy") == large.get("cy"), "the circles share a row"
     assert extent("circle", small)[2] < extent("circle", large)[0], "the circles do not touch"
-    assert label.text == "4 to 40"
+    assert label.text == "1 to 34"
     assert extent("circle", large)[2] < float(label.get("x")) <= extent("circle", large)[2] + 12
     assert abs(float(label.get("y")) - 4 - float(large.get("cy"))) <= 2, "the range is on the circles' row"
     assert extent("circle", small)[1] >= float(titles(root)[0].get("y")), "a circle covers the title"
 
 
+def test_a_size_key_never_shows_the_sizes_in_place_of_the_column_values():
+    """The drawn sizes, 4 to 40, sat under the column's name, where they read as its values.
+    Without the values the key says only which way the sizes run."""
+    root = parsed([{"channel": "node size", "column": "degree", "range": [4, 40]}])
+    texts = [el.text for kind, el in marks(root) if kind == "text" and el.get("font-weight") != "bold"]
+    assert texts == ["low to high"]
+
+
+@pytest.mark.parametrize("values, shown", [
+    ([0.000123456, 0.0456789], "0.000123 to 0.0457"),
+    ([2.0, 1234567.0], "2 to 1,234,567"),
+    ([-3.5, 12.25], "-3.5 to 12.2"),
+])
+def test_the_size_key_writes_the_column_values_readably(values, shown):
+    root = parsed([{**SIZES, "values": values}])
+    texts = [el.text for kind, el in marks(root) if kind == "text" and el.get("font-weight") != "bold"]
+    assert texts == [shown]
+
+
 def test_a_capped_size_key_says_so_on_a_row_of_its_own():
     root = parsed([CAPPED])
     texts = [el for kind, el in marks(root) if kind == "text" and el.get("font-weight") != "bold"]
-    assert [t.text for t in texts] == ["4 to 40", "25 and above: largest size"]
+    assert [t.text for t in texts] == ["1 to 25", "25 and above: largest size"]
     lowest_circle = max(extent(kind, el)[3] for kind, el in marks(root) if kind == "circle")
     cap = texts[1]
     assert float(cap.get("y")) - float(cap.get("font-size")) >= lowest_circle - 2, "the note is on the circles"
@@ -269,7 +289,13 @@ def test_edge_width_is_keyed_by_a_thin_and_a_thick_line_then_the_range():
     assert thin.get("y1") == thick.get("y1")
     assert float(thin.get("x2")) < float(thick.get("x1")), "the two lines do not touch"
     assert (thin.get("stroke-width"), thick.get("stroke-width")) == ("1", "6")
-    assert label.text == "1 to 6"
+    assert label.text == "low to high"
     assert float(thick.get("x2")) < float(label.get("x")) <= float(thick.get("x2")) + 12
     assert abs(float(label.get("y")) - 4 - float(thin.get("y1"))) <= 2, "the range is on the lines' row"
     assert float(thin.get("y1")) - 3 >= float(titles(root)[0].get("y")), "a line crosses the title"
+
+
+def test_a_size_key_with_values_that_are_not_numbers_still_draws():
+    root = parsed([{**SIZES, "values": ["few", "many"], "cap": 25.0}])
+    texts = [el.text for kind, el in marks(root) if kind == "text" and el.get("font-weight") != "bold"]
+    assert texts[0] == "few to many"

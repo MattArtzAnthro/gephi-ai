@@ -83,12 +83,21 @@ def test_a_long_note_takes_a_line_of_legend_height_for_each_wrapped_line():
 
 def test_a_value_range_is_written_under_the_channel_and_given_its_room():
     plain = {"channel": "node size", "column": "Degree"}
-    ranged = {**plain, "range": [1, 250]}
+    ranged = {**plain, "range": [10, 100], "values": [1, 250]}
 
     assert figure._legend_height([ranged], []) == figure._legend_height([plain], []) + 50
     assert _differs(_legend([plain]), _legend([ranged]))
-    assert _differs(_legend([ranged]), _legend([{**plain, "range": [1, 999]}])), (
-        "the numbers written are the range given")
+    assert _differs(_legend([ranged]), _legend([{**ranged, "values": [1, 999]}])), (
+        "the numbers written are the column values given")
+
+
+def test_the_drawn_sizes_are_never_written_as_if_they_were_the_column_values():
+    """A size range of 10 to 100 under "encodes Degree" reads as degrees of 10 to 100."""
+    plain = {"channel": "node size", "column": "Degree"}
+    assert not _differs(_legend([{**plain, "range": [10, 100]}]),
+                        _legend([{**plain, "range": [1, 999]}]))
+    assert not _differs(_legend([{**plain, "range": [10, 100], "values": [1, 250]}]),
+                        _legend([{**plain, "range": [5, 40], "values": [1, 250]}]))
 
 
 def test_a_statistic_given_for_a_group_is_written_beside_that_group_only():

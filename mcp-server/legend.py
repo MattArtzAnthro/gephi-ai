@@ -52,6 +52,29 @@ def _number(value: Any) -> str:
         return "1"
 
 
+def _value(value: Any) -> str:
+    """A column value as a reader wants it: three figures, or whole with commas from 1,000."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{number:,.0f}" if abs(number) >= 1000 else f"{number:.3g}"
+
+
+def range_label(item: dict[str, Any]) -> str:
+    """The words under a size or width key: the column values the smallest and largest marks
+    stand for, up to the cap when there is one. The drawn sizes are never shown, since under the
+    column's name they read as its values; when the values are unknown the key says only which
+    way the marks run."""
+    values = item.get("values")
+    if not values:
+        return "low to high"
+    low, high = values
+    if item.get("cap") is not None and isinstance(high, (int, float)):
+        high = min(high, item["cap"])
+    return f"{_value(low)} to {_value(high)}"
+
+
 def _text(x: float, y: float, body: Any, *, size: int = 11, weight: str = "normal") -> str:
     return (f'<text x="{x:g}" y="{y:g}" font-size="{size}" font-weight="{weight}" '
             f'{_FONT} fill="#222222">{escape(str(body))}</text>')
@@ -97,15 +120,14 @@ def _draw_block(item: dict[str, Any], y: float, gradient_id: str) -> tuple[str, 
             parts.append(f'<line x1="{x}" y1="{row + 7:g}" x2="{x + 26}" y2="{row + 7:g}" '
                          f'stroke="#888888" stroke-width="{_number(width)}" '
                          f'stroke-linecap="round"/>')
-        parts.append(_text(_PAD + 70, row + 11, f"{low} to {high}"))
+        parts.append(_text(_PAD + 70, row + 11, range_label(item)))
 
     elif item.get("range"):
-        low, high = item["range"]
         parts.append(f'<circle cx="{_PAD + 5}" cy="{row + 7:g}" r="4" fill="#bbbbbb" '
                      f'stroke="#00000033"/>')
         parts.append(f'<circle cx="{_PAD + 34}" cy="{row + 7:g}" r="9" fill="#bbbbbb" '
                      f'stroke="#00000033"/>')
-        parts.append(_text(_PAD + 50, row + 11, f"{low} to {high}"))
+        parts.append(_text(_PAD + 50, row + 11, range_label(item)))
         if item.get("cap") is not None:
             parts.append(_text(_PAD, row + 11 + _ROW, f"{item['cap']:g} and above: largest size"))
 

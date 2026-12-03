@@ -571,8 +571,9 @@ def same_picture(a, b):
      {"channel": "shape", "items": [{"glyph": "square", "label": "kin", "stat": "40%"}]}),
     ({"channel": "shape", "items": [{"glyph": "circle", "label": "kin"}]},
      {"channel": "shape", "items": [{"label": "kin"}]}),
-    ({"channel": "size", "range": (1, 40)}, {"channel": "size", "range": (2, 40)}),
-    ({"channel": "size", "range": (1, 40)}, {"channel": "size", "range": (1, 41)}),
+    ({"channel": "size", "values": (1, 40)}, {"channel": "size", "values": (2, 40)}),
+    ({"channel": "size", "values": (1, 40)}, {"channel": "size", "values": (1, 41)}),
+    ({"channel": "size", "range": (1, 40)}, {"channel": "size", "range": (1, 40), "values": (1, 40)}),
     ({"channel": "size", "palette": ["#ffffff", "#000000"]}, {"channel": "size", "palette": ["#ffffff", "#ff0000"]}),
 ])
 def test_what_the_legend_is_told_is_what_it_shows(one, other):
@@ -676,6 +677,7 @@ def marker_top(*above, notes=()):
     ({"items": [{"glyph": "square", "label": "kin"}, {"glyph": "star", "label": "friend"}]}, 156),
     ({"palette": ["#ffffff", "#000000"]}, 80),
     ({"range": (1, 40)}, 50),
+    ({"values": (1, 40)}, 50),
     ({"column": "degree", "palette": ["#ffffff", "#000000"], "range": (1, 40)}, 170),
 ])
 def test_each_part_of_a_channel_takes_its_own_room_and_pushes_the_rest_down(part, room):

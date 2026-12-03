@@ -17,7 +17,7 @@ from legend import legend_document, legend_fragment
 
 PARTITION = {"channel": "node colour", "column": "Modularity Class",
              "groups": {"Editors": "#4e79a7", "Reviewers": "#e15759"}}
-SIZE = {"channel": "node size", "column": "Degree", "range": [10, 50]}
+SIZE = {"channel": "node size", "column": "Degree", "range": [10, 50], "values": [2, 40]}
 RANKING = {"channel": "node colour", "column": "PageRank",
            "palette": ["#f7fbff", "#08306b"]}
 
@@ -41,11 +41,11 @@ def test_a_partition_legend_draws_a_swatch_in_each_group_colour():
     assert "#4e79a7" in svg and "#e15759" in svg
 
 
-def test_a_size_legend_reports_the_range_it_maps_onto():
+def test_a_size_legend_reports_the_column_values_its_sizes_stand_for():
     svg = legend_fragment([SIZE])
 
     assert "Degree" in svg
-    assert "10" in svg and "50" in svg
+    assert "2 to 40" in svg and "10 to 50" not in svg
 
 
 def test_a_ranking_legend_draws_a_gradient_between_its_palette_ends():

@@ -316,7 +316,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_size_by_ranking
 - **Method**: POST `/appearance/ranking/size`
 - **Params**: `{column: str, min_size?: float (10), max_size?: float (100), cap?: float}`
-- **Notes**: Size nodes at about one to ten on screen (the `gephi_size_by_ranking` default, 10 to 100); widen the range for a large print. Unsized nodes render as invisible specks. `cap` gives every node at or above that value the largest size, so a few outliers do not shrink the rest; the reply gives `nodes_at_cap`, the legend records the cap, and Gephi's Appearance panel is left unchanged because it has no cap. With a filter on, only the visible nodes change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so. A capped ranking sizes every node.
+- **Notes**: Size nodes at about one to ten on screen (the `gephi_size_by_ranking` default, 10 to 100); widen the range for a large print. Unsized nodes render as invisible specks. `cap` gives every node at or above that value the largest size, so a few outliers do not shrink the rest; the reply gives `nodes_at_cap`, the legend keys sizes to the column's values up to the cap, and Gephi's Appearance panel is left unchanged because it has no cap. With a filter on, only the visible nodes change (plugin 1.5.0 on), as with Gephi's Apply button; the reply's `view` and `filter_active` say so. A capped ranking sizes every node.
 
 ### gephi_edge_thickness_by_weight
 - **Method**: POST `/appearance/edge/thickness-by-weight`

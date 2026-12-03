@@ -22,6 +22,8 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
+from legend import range_label
+
 # Font families to try in order. The first two cover macOS, the third most
 # Linux distributions; the bitmap default keeps the composer working anywhere
 # rather than failing on a missing font.
@@ -263,7 +265,7 @@ def _legend_height(channels: Sequence[dict], notes: Sequence[str]) -> int:
         height += 100
         height += 50 * len(channel.get("groups") or {})
         height += 78 * len(channel.get("items") or [])
-        if channel.get("range"):
+        if channel.get("range") or channel.get("values"):
             height += 50
         if channel.get("palette"):
             height += 80
@@ -311,9 +313,8 @@ def _draw_legend(canvas: Image.Image, x: int, y: int, width: int,
             draw.text((x, y + 38), "low", font=small, fill=FAINT)
             draw.text((x + bar - 50, y + 38), "high", font=small, fill=FAINT)
             y += 80
-        span = channel.get("range")
-        if span:
-            draw.text((x, y), f"{span[0]:g} to {span[1]:g}", font=small, fill=FAINT)
+        if channel.get("range") or channel.get("values"):
+            draw.text((x, y), range_label(channel), font=small, fill=FAINT)
             y += 50
         y += 26
     if notes:

@@ -135,6 +135,8 @@ class Ledger:
                 item["range"] = [entry.get("min_size"), entry.get("max_size")]
             if entry.get("min_thickness") is not None or entry.get("max_thickness") is not None:
                 item["range"] = [entry.get("min_thickness"), entry.get("max_thickness")]
+            if entry.get("min_value") is not None and entry.get("max_value") is not None:
+                item["values"] = [entry["min_value"], entry["max_value"]]
             if entry.get("cap") is not None:
                 item["cap"] = entry["cap"]
             by_channel[channel] = item
