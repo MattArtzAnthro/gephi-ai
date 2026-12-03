@@ -42,6 +42,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_edge_sensitivity` cuts on the weight between two nodes.** Every measure adds the
+  weights of the ties between two nodes, but a weight cut was applied tie by tie: two ties of
+  weight 1 between the same people, which every measure read as one tie of weight 2, were both
+  dropped at "weight >= 2". A cut now reads the combined weight, both ways round when the graph
+  is undirected, and the automatic cuts are drawn from those combined weights.
 - **A legend's size key shows the column's values, not the drawn sizes.** `gephi_export_legend`
   and `gephi_export_figure` wrote the node sizes, 10 to 100 by default, under the column's name,
   where they read as its values: a degree ranking from 1 to 34 was keyed "10 to 100". The key now

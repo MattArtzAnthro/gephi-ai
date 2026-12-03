@@ -950,7 +950,8 @@ def test_same_group_counts_the_seeds_networkx_s_louvain_puts_the_pair_together(
         nodes, edges = random_ties(case, weights=weights)
         ids = sorted(n["id"] for n in nodes)
         expected = {}
-        for name, _, keep, _ in _definitions(edges, drop_weight_below=None, uncertain=None,
+        for name, _, keep, _ in _definitions(edges, directed=directed, drop_weight_below=None,
+                                             uncertain=None,
                                              type_column="kind", max_types=5, notes=[]):
             g = _Graphs(ids, edges, keep, directed).undirected
             assert not g.is_directed()
@@ -1013,3 +1014,40 @@ def test_a_directed_graph_s_ties_are_merged_once_for_a_claim_that_ignores_direct
     # so no Louvain run groups them.
     assert [v["holds"] for v in result["variants"]] == (
         [False, False] if kind == "same_group" else [True, False])
+
+
+# ── A weight cut reads the weight of a tie between two nodes, all its parallel ties added ────
+
+def test_a_weight_cut_keeps_a_pair_whose_parallel_ties_add_up_to_the_cut():
+    """Two ties of weight 1 between p and q are one tie of weight 2 in every measure here, so a
+    cut at 2 keeps them both. Cut tie by tie, it dropped both and cut p off."""
+    nodes = [{"id": n} for n in "pqr"]
+    edges = [edge("p", "q", w=1.0), edge("p", "q", w=1.0), edge("q", "r", w=2.0)]
+    result = run(nodes, edges, {"kind": "connected", "a": "p", "b": "r"},
+                 directed=False, drop_weight_below=[2.0])
+    by = variants_by_name(result)
+    assert "weight >= 2" not in by
+    assert "weight >= 2 drops no tie, so it is not used" in result["notes"]
+
+
+def test_a_weight_cut_adds_both_directions_only_when_the_graph_is_undirected():
+    nodes = [{"id": n} for n in "pqr"]
+    edges = [edge("p", "q", w=1.0, directed=True), edge("q", "p", w=1.0, directed=True),
+             edge("q", "r", w=2.0, directed=True)]
+    directed = variants_by_name(run(nodes, edges, {"kind": "connected", "a": "p", "b": "r"},
+                                    directed=True, drop_weight_below=[2.0]))
+    assert directed["weight >= 2"]["edges_dropped"] == 2
+    undirected = run(nodes, edges, {"kind": "connected", "a": "p", "b": "r"},
+                     directed=False, drop_weight_below=[2.0])
+    assert "weight >= 2 drops no tie, so it is not used" in undirected["notes"]
+
+
+def test_automatic_cuts_come_from_the_weights_of_pairs_not_of_single_ties():
+    """Every tie weighs 1, but p and q are joined three times: the pairs weigh 3, 1 and 1, so
+    there is a cut at 3 that keeps only p and q."""
+    nodes = [{"id": n} for n in "pqrs"]
+    edges = [edge("p", "q", w=1.0)] * 3 + [edge("q", "r", w=1.0), edge("r", "s", w=1.0)]
+    result = run(nodes, edges, {"kind": "connected", "a": "p", "b": "q"}, directed=False)
+    by = variants_by_name(result)
+    assert [v["name"] for v in result["variants"]] == ["all ties", "weight >= 3"]
+    assert by["weight >= 3"]["edges_dropped"] == 2

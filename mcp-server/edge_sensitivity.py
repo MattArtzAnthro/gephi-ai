@@ -11,7 +11,8 @@ The definitions:
 
 - all ties: the graph as loaded, the reference every other definition is compared with;
 - weight cuts: ties below a weight dropped (given cuts, or, when the weights vary, the ties at the
-  lowest weight dropped and the ties below the median dropped);
+  lowest weight dropped and the ties below the median dropped). The weight is that of the pair
+  of nodes, every tie between them added, as in every measure here;
 - uncertain ties dropped: ties whose certainty column holds a named value, or falls below a
   threshold. Ties with no value in that column are kept and counted;
 - each edge type alone, and each edge type removed, from an attribute column, the edge label,
@@ -34,7 +35,7 @@ from __future__ import annotations
 import math
 import numbers
 import random
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from functools import cached_property
 from typing import Any
@@ -186,10 +187,23 @@ def _as_number(value: Any) -> float | None:
     return None  # a boolean is a yes or no, not a measure
 
 
-def _weight_cuts(edges: list[Edge], given: list[float] | None, notes: list[str]) -> list[float]:
+def _pair_weights(edges: list[Edge], directed: bool) -> list[float]:
+    """Each tie's weight as every measure here reads it: the combined weight of all the ties
+    between its two nodes (both ways round when the graph is undirected), as _collapse adds them."""
+    def pair(e: Edge) -> tuple[str, ...]:
+        ends = (str(e["source"]), str(e["target"]))
+        return ends if directed else tuple(sorted(ends))
+    combined: defaultdict[tuple[str, ...], float] = defaultdict(float)
+    for e in edges:
+        combined[pair(e)] += float(e.get("weight", 1.0))
+    return [combined[pair(e)] for e in edges]
+
+
+def _weight_cuts(pair_weights: list[float], given: list[float] | None,
+                 notes: list[str]) -> list[float]:
     if given:
         return sorted({float(c) for c in given})
-    weights = sorted(float(e.get("weight", 1.0)) for e in edges)
+    weights = sorted(pair_weights)
     if weights[0] == weights[-1]:
         notes.append(f"every tie has weight {_num(weights[0])}, so no weight cut applies")
         return []
@@ -239,7 +253,7 @@ def _uncertain_rule(edges: list[Edge], rule: dict[str, Any]
                            "uncertain) or 'below' (a threshold on a numeric column)")
 
 
-def _definitions(edges: list[Edge], *, drop_weight_below: list[float] | None,
+def _definitions(edges: list[Edge], *, directed: bool, drop_weight_below: list[float] | None,
                  uncertain: dict[str, Any] | None, type_column: str | None, max_types: int,
                  notes: list[str]) -> list[Definition]:
     """(name, family, kept edge indexes, extra fields) for every definition, the full graph first."""
@@ -247,13 +261,18 @@ def _definitions(edges: list[Edge], *, drop_weight_below: list[float] | None,
     defs: list[Definition] = [
         ("all ties", "full", everything, {})]
 
+    # A cut reads the weight between two nodes, all their parallel ties added, since that is
+    # the weight every measure here uses; cut tie by tie, two ties of weight 1 would fall below
+    # a cut at 2 that the pair they make clears.
+    pair_weights = _pair_weights(edges, directed)
+
     def by_weight(cut: float) -> None:
-        keep = frozenset(i for i, e in enumerate(edges) if float(e.get("weight", 1.0)) >= cut)
+        keep = frozenset(i for i, w in enumerate(pair_weights) if w >= cut)
         defs.append((f"weight >= {_num(cut)}", "weight", keep, {}))
 
     # Cuts the person named come first. Automatic cuts come last, so when one keeps the same
     # ties as a definition the person asked for, theirs is the one listed.
-    cuts = _weight_cuts(edges, drop_weight_below, notes)
+    cuts = _weight_cuts(pair_weights, drop_weight_below, notes)
     if drop_weight_below:
         for cut in cuts:
             by_weight(cut)
@@ -495,7 +514,7 @@ def run(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claim: dict[st
     notes: list[str] = []
     variants = []
     for name, family, keep, extra in _definitions(
-            edges, drop_weight_below=drop_weight_below, uncertain=uncertain,
+            edges, directed=directed, drop_weight_below=drop_weight_below, uncertain=uncertain,
             type_column=type_column, max_types=max_types, notes=notes):
         graphs = _Graphs(node_ids, edges, keep, directed)
         variants.append({"name": name, "family": family, "edges_kept": len(keep),

@@ -5060,6 +5060,8 @@ async def gephi_edge_sensitivity(claim: dict[str, Any],
       named by id or by a unique label.
     drop_weight_below: weight cuts to try, e.g. [2]. Omitted, and when weights vary, two cuts
       are tried: the ties at the lowest weight dropped, and the ties below the median dropped.
+      A cut reads the weight between two nodes, all the ties between them added (both ways
+      round when undirected), as every measure here does.
     uncertain: drop ties marked uncertain, as {"column": c, "values": [...]} (values matched
       without case) or {"column": c, "below": x} for a numeric column. Ties with no value in c
       are kept and counted.
