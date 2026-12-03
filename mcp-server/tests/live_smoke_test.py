@@ -198,6 +198,10 @@ async def main():
         ("compute_modularity", g.gephi_compute_modularity(1.0)),
         ("profile_graph", g.gephi_profile_graph(include_slow=False)),
         ("list_statistics", g.gephi_list_statistics()),
+        ("group_mixing(team)", g.gephi_group_mixing("team", permutations=200, seed=1)),
+        ("compare_to_random(20)", g.gephi_compare_to_random(rewirings=20, seed=1)),
+        ("brokerage(team,weighted,write)", g.gephi_brokerage(
+            group_column="team", weighted=True, write_columns=True)),
     ]:
         await R.run(label, coro)
     await R.run("run_statistic(Degree)", g.gephi_run_statistic("Degree"))
@@ -274,6 +278,9 @@ async def main():
         ("export_screenshot", g.gephi_export_screenshot("/tmp/smoke_screenshot.png", scale=2)),
         ("export_pdf", g.gephi_export_pdf("/tmp/smoke.pdf")),
         ("export_svg", g.gephi_export_svg("/tmp/smoke.svg")),
+        ("export_web_map", g.gephi_export_web_map(
+            "/tmp/smoke_map.html", caption="Smoke test: a 1,000-node block graph, ForceAtlas2.",
+            columns=["team"])),
     ]:
         await R.run(label, coro)
     windows = gephi_windows()
@@ -327,6 +334,8 @@ async def main():
     await R.run("new_workspace", g.gephi_new_workspace())
     await R.run("rename_workspace", g.gephi_rename_workspace(1, "renamed"))
     await R.run("duplicate_workspace", g.gephi_duplicate_workspace(0))
+    wss = json.loads(await g.gephi_list_workspaces()).get("workspaces", [])
+    await R.run("compare_workspaces(0,copy)", g.gephi_compare_workspaces(0, len(wss) - 1))
     await R.run("switch_workspace(0)", g.gephi_switch_workspace(0))
 
     # ---- project save/open round-trip ----
