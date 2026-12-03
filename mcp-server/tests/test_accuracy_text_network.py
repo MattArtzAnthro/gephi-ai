@@ -48,3 +48,49 @@ def test_several_documents_still_flag_the_words_most_of_them_hold():
     assert {c["word"]: c["document_ratio"] for c in built["stats"]["self_referential_candidates"]
             } == {word: share for word, share in by_hand.items() if share >= 0.5}
     assert by_hand["kin"] == 0.75
+
+
+# ── Words kept and words filtered, when phrases are merged ───────────────────
+
+FILLER = ("archive basket canoe drum ember fern glacier harbor island jungle kettle lantern "
+          "meadow needle orchard pebble quarry river")
+WITH_A_PHRASE = ["machine learning alpha", "machine learning beta", "machine learning gamma",
+                 FILLER]
+
+
+def test_the_two_words_of_a_merged_phrase_are_kept_not_filtered(monkeypatch):
+    """Nothing here is a stopword, so no word is filtered. "machine learning" is merged into
+    one node three times; each merge was counted as one word kept and one filtered."""
+    monkeypatch.setattr(text_network, "LEMMATIZATION_AVAILABLE", True, raising=False)
+    monkeypatch.setattr(text_network, "_tag_and_lemmatize",
+                        lambda tokens: [(t, "noun") for t in tokens])
+
+    built = text_network.build_cooccurrence_graph(WITH_A_PHRASE, merge_phrases=True)
+
+    stats = built["stats"]
+    phrase = next(n for n in built["nodes"] if n["id"] == "machine_learning")
+    assert stats["phrases_detected"] == 1 and phrase["attributes"]["frequency"] == 3
+    assert stats["raw_word_count"] == 27
+    assert stats["words_filtered"] == 0
+    assert stats["kept_word_count"] == 27
+    assert stats["raw_word_count"] == stats["kept_word_count"] + stats["words_filtered"]
+
+
+def test_a_merged_phrase_dropped_for_being_rare_counts_both_its_words_as_filtered(monkeypatch):
+    monkeypatch.setattr(text_network, "LEMMATIZATION_AVAILABLE", True, raising=False)
+    monkeypatch.setattr(text_network, "_tag_and_lemmatize",
+                        lambda tokens: [(t, "noun") for t in tokens])
+
+    built = text_network.build_cooccurrence_graph(WITH_A_PHRASE, merge_phrases=True,
+                                                  min_word_frequency=4)
+
+    # No word or phrase occurs four times, so all 27 words are filtered.
+    assert built["nodes"] == []
+    assert (built["stats"]["kept_word_count"], built["stats"]["words_filtered"]) == (0, 27)
+
+
+def test_without_phrases_the_counts_are_the_tokens_kept_and_dropped():
+    built = text_network.build_cooccurrence_graph("the kin of the land and a debt")
+
+    assert (built["stats"]["raw_word_count"], built["stats"]["kept_word_count"],
+            built["stats"]["words_filtered"]) == (8, 3, 5)

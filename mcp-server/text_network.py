@@ -600,9 +600,11 @@ def build_cooccurrence_graph(
     # Pass 2: window each document using only surviving words.
     edge_weights: Counter[tuple[str, str]] = Counter()
     kept_word_count = 0
+    # A merged phrase is one token made of two of the text's words, and both were kept.
+    phrase_tokens = frozenset(phrases_detected.values())
     for tokens in per_document_tokens:
         tokens = [w for w in tokens if w in frequency]
-        kept_word_count += len(tokens)
+        kept_word_count += len(tokens) + sum(1 for w in tokens if w in phrase_tokens)
 
         # Windowing happens per-document: this loop never sees tokens from
         # any other document, so distance and adjacency are only ever

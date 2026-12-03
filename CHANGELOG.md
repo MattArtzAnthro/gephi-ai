@@ -214,6 +214,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   and was flagged at a `document_ratio` of 1.0 as a word present in most documents, and
   `exclude_self_referential` then dropped the whole vocabulary ("No words survived"). A share of
   documents needs more than one: with one, nothing is flagged and nothing is dropped.
+- `gephi_text_to_network` with `merge_phrases` counts both words of a merged phrase as kept. A
+  phrase is one node made of two words, and each merge was counted as one word kept and one
+  filtered: a text with no stopwords in which "machine learning" was merged three times reported
+  `words_filtered: 3` where nothing was filtered. `kept_word_count` and `words_filtered` now add
+  up to `raw_word_count` in words of the text.
 
 ### Changed
 
