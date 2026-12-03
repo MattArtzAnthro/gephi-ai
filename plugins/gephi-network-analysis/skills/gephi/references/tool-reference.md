@@ -526,9 +526,9 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_bipartite_projection
 - **Method**: collapses a two-mode network onto one mode, joining nodes that share a partner, then builds the result in a NEW workspace. The original is untouched.
 - **Params**: `{mode_column: str, keep: str, workspace_name?: str, weighting?: "shared" | "jaccard" | "newman" ("shared")}`.
-- **Returns**: `{success, nodes, edges, kept_mode, weighting, warning?, within_mode_edges?}`.
+- **Returns**: `{success, nodes, edges, kept_mode, weighting, warning?, within_mode_edges?, edges_without_mode?}`.
 - **Weighting**: "shared" counts the partners two nodes share; "jaccard" divides that by all the partners either has, so the most active people do not dominate "who is closest"; "newman" counts each shared partner as 1/(its members - 1), so a small meeting ties people more closely than a large gathering (Newman 2001, the usual choice for coauthorship). Say which weighting a reported tie uses.
-- **Notes**: the standard way to analyse two-mode data (people by events, authors by concepts) as a social network; Gephi cannot do it at all. Nodes sharing no partner are kept with no edges, because dropping them would quietly remove people from the network. An edge joining two nodes of the same mode means the data is not bipartite; those edges are ignored and reported.
+- **Notes**: the standard way to analyse two-mode data (people by events, authors by concepts) as a social network; Gephi cannot do it at all. Nodes sharing no partner are kept with no edges, because dropping them would quietly remove people from the network. An edge joining two nodes of the same mode means the data is not bipartite; those edges are ignored and reported. A node with no value in the mode column is in neither mode, so it is never counted as a shared partner; edges touching one are ignored and counted in `edges_without_mode`.
 
 ## Filters
 

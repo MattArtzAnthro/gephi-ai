@@ -82,9 +82,14 @@ def project_bipartite(graph: Graph, column: str, keep: str,
             f"{sorted({str(v) for v in modes.values() if v is not None})}.")
 
     partners: dict[str, set[str]] = {k: set() for k in kept}
-    within = 0
+    within = unplaced = 0
     for edge in graph.get("edges", []):
         s, t = edge["source"], edge["target"]
+        if modes.get(s) is None or modes.get(t) is None:
+            # A node with no value in the mode column is in neither mode: it is not a partner
+            # two kept nodes can share, and a tie to it is not a tie inside a mode.
+            unplaced += 1
+            continue
         if modes.get(s) == modes.get(t):
             within += 1
             continue
@@ -119,12 +124,21 @@ def project_bipartite(graph: Graph, column: str, keep: str,
         "kept_mode": keep,
         "weighting": weighting,
         "within_mode_edges": within,
+        "edges_without_mode": unplaced,
     }
+    warnings = []
     if within:
-        result["warning"] = (
+        warnings.append(
             f"{within} edge(s) join two nodes of the same mode, so this graph is not bipartite. "
             "Those edges were ignored in the projection; check the mode column before relying on "
             "the result.")
+    if unplaced:
+        warnings.append(
+            f"{unplaced} edge(s) touch a node with no value in {column!r}. A node in neither "
+            "mode is not a partner two nodes can share, so those edges were ignored in the "
+            "projection; fill in the column to count them.")
+    if warnings:
+        result["warning"] = " ".join(warnings)
     return result
 
 

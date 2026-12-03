@@ -4667,7 +4667,9 @@ async def gephi_bipartite_projection(mode_column: str, keep: str,
     choice for coauthorship). Say which weighting was used when reporting ties.
 
     Nodes sharing no partner are kept with no edges. Dropping them would quietly remove people
-    from the network, which produces a different graph rather than a tidier one.
+    from the network, which produces a different graph rather than a tidier one. A node with no
+    value in mode_column is in neither mode: it is not counted as a shared partner, and
+    `edges_without_mode` and the warning say how many edges touched one.
 
     The original is left untouched: the projection is built in a new workspace, so the two-mode
     data survives alongside the one-mode view of it.
@@ -4704,6 +4706,7 @@ async def gephi_bipartite_projection(mode_column: str, keep: str,
     if projected.get("warning"):
         result["warning"] = projected["warning"]
         result["within_mode_edges"] = projected["within_mode_edges"]
+        result["edges_without_mode"] = projected["edges_without_mode"]
     return fmt(result)
 
 

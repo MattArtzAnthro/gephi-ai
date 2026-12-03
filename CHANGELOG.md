@@ -189,6 +189,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   decimals, so removing one tie from a 1,000-node graph read a density delta of -0.0 beside a
   before and an after that differ. A delta that rounds to zero is now given to four significant
   figures (-0.000002002).
+- `gephi_bipartite_projection` counts only nodes of the other mode as shared partners. A node with
+  no value in the mode column was counted as one, so two people each tied to such a node were
+  joined as though they had shared an event: Ann and Bo, with one event in common and one tie
+  each to an unlabelled node, got weight 2 where they share 1, and 0.5 under `jaccard` where it
+  is 1. Edges touching a node with no mode are now ignored, counted in `edges_without_mode` and
+  named in the warning, and a tie between two such nodes is no longer reported as a tie inside
+  a mode.
 
 ### Changed
 

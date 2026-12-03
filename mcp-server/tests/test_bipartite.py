@@ -175,7 +175,8 @@ def test_an_unknown_weighting_is_refused():
 def test_every_weighting_matches_the_definition_taken_one_pair_at_a_time(seed, keep):
     """A random two-mode graph with ties written twice, a tie inside a mode, a node with no mode
     and a tie to a node the graph does not list. Every pair of kept nodes is checked against its
-    partners directly: which pairs are tied, their order, and each weight."""
+    partners directly: which pairs are tied, their order, and each weight. A partner is a node
+    of the other mode, so the node with no mode and the unlisted one are nobody's partner."""
     import random
     from itertools import combinations
     rng = random.Random(seed)
@@ -189,7 +190,7 @@ def test_every_weighting_matches_the_definition_taken_one_pair_at_a_time(seed, k
     kept = sorted(k for k, v in mode.items() if v == keep)
     partners = {k: set() for k in kept}
     for a, b in ties:
-        if mode.get(a) != mode.get(b):
+        if None not in (mode.get(a), mode.get(b)) and mode[a] != mode[b]:
             for node, other in ((a, b), (b, a)):
                 if node in partners:
                     partners[node].add(other)
@@ -210,6 +211,7 @@ def test_every_weighting_matches_the_definition_taken_one_pair_at_a_time(seed, k
         projected = project_bipartite(g, "kind", keep=keep, weighting=weighting)
         assert [(e["source"], e["target"], e["weight"]) for e in projected["edges"]] == expected[weighting]
         assert projected["nodes"] == kept and projected["within_mode_edges"] == 1
+        assert projected["edges_without_mode"] == 3
     assert all(type(e["weight"]) is int for e in project_bipartite(g, "kind", keep=keep)["edges"])
     newman = project_bipartite(g, "kind", keep=keep, weighting="newman")["edges"]
     assert [(e["source"], e["target"]) for e in newman] == [(a, b) for a, b, _ in expected["newman"]]
