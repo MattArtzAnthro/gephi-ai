@@ -5420,7 +5420,8 @@ async def gephi_compare_nodes(id_a: str, id_b: str, metric: str) -> str:
     before top-level fields.
 
     Returns {success, metric, a, b, higher, difference}. `higher` is the id of
-    the larger value, or null on a tie. `difference` is abs(a - b).
+    the larger value, or null on a tie. `difference` is abs(a - b). A value that
+    is NaN (a statistic undefined for that node) is refused: it ranks nowhere.
     """
     def _value(node: dict) -> Any:
         attrs = node.get("attributes") or {}
@@ -5447,6 +5448,13 @@ async def gephi_compare_nodes(id_a: str, id_b: str, metric: str) -> str:
     if not isinstance(va, (int, float)) or not isinstance(vb, (int, float)):
         return fmt({"success": False,
                     "error": f"metric {metric!r} is not numeric (got {va!r}, {vb!r})."})
+    unranked = [nid for nid, v in ((id_a, va), (id_b, vb)) if math.isnan(v)]
+    if unranked:
+        # Every comparison with NaN is false, so it would read as the lower value, or a tie.
+        return fmt({"success": False,
+                    "error": f"metric {metric!r} is not a number (NaN) on node(s) {unranked}, "
+                             "so neither node is higher. The statistic is undefined there; "
+                             "compare on another metric."})
 
     higher = None if va == vb else (id_a if va > vb else id_b)
     return fmt({"success": True, "metric": metric, "a": va, "b": vb,

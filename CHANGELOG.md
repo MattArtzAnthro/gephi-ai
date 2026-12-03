@@ -196,6 +196,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   is 1. Edges touching a node with no mode are now ignored, counted in `edges_without_mode` and
   named in the warning, and a tie between two such nodes is no longer reported as a tie inside
   a mode.
+- `gephi_compare_nodes` gives no verdict when either value is NaN (a statistic that is undefined
+  for that node). Every comparison with NaN is false, so node a at NaN against node b at 0.5
+  came back as `higher: b`, and so did 0.5 against NaN. It now refuses and names the node.
 
 ### Changed
 
