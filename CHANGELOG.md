@@ -217,7 +217,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   scored as one and weighted by their number. On a follower graph, where most nodes are leaves
   that go wherever their one neighbour goes, the pairwise step no longer grows with the square of
   the node count: 20 runs take 0.2 s where they took 2.0 s at 8,000 nodes, and 0.4 s where they
-  took 33 s at 32,000. Groups and stable cores are the same as before.
+  took 33 s at 32,000. Groups and stable cores are the same as before, and so is every score on a
+  graph with no two nodes alike, which takes as long as it did. Where nodes are merged, a score
+  whose exact value lies halfway between two four-place numbers (0.21875, say) can round the
+  other way; the sums agree to 15 places.
 - The Gephi plugin's tests now run 87.4% of its lines and 81.1% of its branches, up from 67.2%
   and 58.1%: each endpoint is called over a real connection and its status, reply and the graph
   afterwards are checked, including every missing or unreadable field, the workspace lifecycle,

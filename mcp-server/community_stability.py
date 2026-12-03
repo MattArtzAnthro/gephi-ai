@@ -156,11 +156,21 @@ def consensus(runs: list[Partition]) -> dict[str, Any]:
     # Scoring one per kind, weighted by how many there are, gives identical results; on a
     # follower graph, where most nodes are leaves that follow their one neighbour, it is far less
     # work than scoring every node against every other.
-    kinds, kind_of, size = np.unique(labels, axis=1, return_inverse=True, return_counts=True)
-    kind_of = kind_of.reshape(-1)
+    kinds, first, kind_of, size = np.unique(labels, axis=1, return_index=True,
+                                            return_inverse=True, return_counts=True)
+    # Kinds are kept in the order their first node appears, not the sorted order np.unique
+    # gives: sums then run in node order, so a graph where every node is its own kind adds the
+    # same numbers in the same order as scoring node by node, to the last bit.
+    order = np.argsort(first)
+    rank = np.empty_like(order)
+    rank[order] = np.arange(len(order))
+    # Laid out run by run, as the label matrix was: each run is compared as one stretch of memory.
+    kinds = np.ascontiguousarray(kinds[:, order])
+    size, kind_of = size[order], rank[kind_of.reshape(-1)]
     k = kinds.shape[1]
     # Pairs are scored in blocks of rows so memory stays proportional to one block, not k x k.
     block = max(1, min(k, 4_000_000 // max(k, 1)))
+    weight = size.astype(np.float64)
     kind_stability = np.ones(k)
     agreed: list[tuple[np.ndarray, np.ndarray]] = []
     held: list[tuple[np.ndarray, np.ndarray]] = []
@@ -169,17 +179,24 @@ def consensus(runs: list[Partition]) -> dict[str, Any]:
         rows = slice(start, min(k, start + block))
         shared, together = _pair_rates(kinds, rows)
         own = np.arange(rows.start, rows.stop)
-        # How many other nodes each pair of kinds stands for: a node is not paired with itself.
-        others = np.broadcast_to(size, shared.shape).astype(np.float64)
-        others[np.arange(len(own)), own] -= 1
+        diagonal = np.arange(len(own))
         rate = np.divide(together, shared, out=np.zeros(shared.shape), where=shared > 0)
         # Stability compares distinct runs only, so it needs a pair seen in at least two runs.
         comparable = shared > 1
-        mass = (np.where(comparable, rate, 0.0) * others).sum(axis=1)
         pairs_of_runs = shared.astype(np.float64) * (shared - 1)
         repeated = together.astype(np.float64) * (together - 1)
-        mass_sq = (np.divide(repeated, pairs_of_runs, out=np.zeros(shared.shape),
-                             where=comparable) * others).sum(axis=1)
+        sums = []
+        for per_pair in (np.where(comparable, rate, 0.0),
+                         np.divide(repeated, pairs_of_runs, out=np.zeros(shared.shape),
+                                   where=comparable)):
+            # Each pair of kinds stands for as many node pairs as the other kind has nodes, and
+            # a kind with itself for one fewer: a node is not paired with itself.
+            with_itself = per_pair[diagonal, own] * (weight[own] - 1)
+            if k < n:
+                per_pair *= weight
+            per_pair[diagonal, own] = with_itself
+            sums.append(per_pair.sum(axis=1))
+        mass, mass_sq = sums
         pooled += float((mass * size[own]).sum())
         pooled_sq += float((mass_sq * size[own]).sum())
         # A node grouped with nobody, ever, has nothing that could change: it is stable.
