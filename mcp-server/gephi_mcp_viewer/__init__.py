@@ -414,7 +414,9 @@ def analyze_graph(graph: dict, partition_column: str | None = None,
             warnings.append(
                 f"every node with a value in '{partition_column}' has the same one, so there "
                 "are no groups to judge against the topology")
-        elif fraction >= 0.6 or ratio >= 3:
+        elif ratio >= 3 or (fraction >= 0.6 and ratio >= 1.5):
+            # A majority of ties inside groups counts only when it also beats chance: with one
+            # large group, chance alone puts most ties inside it.
             verdict = "strong"
         elif ratio >= 1.5:
             verdict = "weak"

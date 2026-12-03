@@ -42,6 +42,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_visual_qa` calls a grouping "strong" only when it beats chance.** Clearing 60% of ties
+  inside groups was enough, but with one large group chance alone puts most ties inside it: nine
+  nodes in one group and one in another expect 82%, so 80% was called a strong match. A strong
+  verdict now also needs at least 1.5 times the chance share; 3 times chance is still strong on
+  its own.
 - **Legends now key ranking colour, edge colour and edge width.** `gephi_color_by_ranking`,
   `gephi_color_edges_by_partition` and `gephi_edge_thickness_by_weight` were never recorded, so
   `gephi_export_legend` and `gephi_export_figure` left them out, or refused for want of any

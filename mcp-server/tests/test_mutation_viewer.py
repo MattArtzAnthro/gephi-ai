@@ -311,10 +311,14 @@ def test_the_grouping_report_gives_the_share_of_ties_inside_groups_against_chanc
 
 EIGHT = {t: 2 for t in "abcdefgh"}   # chance = 8 * (1/8)^2 = 0.125
 FOUR = {t: 2 for t in "abcd"}        # chance = 4 * (1/4)^2 = 0.25
+TWO = {t: 2 for t in "ab"}           # chance = 2 * (1/2)^2 = 0.5
 
 
 @pytest.mark.parametrize("sizes, within, between, verdict", [
-    ({"a": 3, "b": 1}, 3, 2, "strong"),   # 0.6 inside: strong whatever chance says
+    ({"a": 3, "b": 1}, 3, 2, "none"),     # 0.6 inside, but 0.96 of chance: chance explains it
+    (FOUR, 3, 2, "strong"),               # 0.6 inside, 2.4 times chance
+    (TWO, 3, 1, "strong"),                # 0.75 inside, exactly 1.5 times chance
+    (TWO, 2, 1, "none"),                  # 0.67 inside, 1.33 times chance
     ({"a": 3, "b": 1}, 5, 4, "none"),     # 0.556 inside, 0.89 of chance
     (EIGHT, 3, 5, "strong"),              # 0.375 inside, exactly 3 times chance
     (EIGHT, 2, 6, "weak"),                # 0.25 inside, twice chance

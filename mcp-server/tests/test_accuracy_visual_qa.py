@@ -61,3 +61,17 @@ def test_two_groups_that_keep_to_themselves_are_still_a_strong_match():
     # Six ties of seven inside a group, where two equal groups give one in two by chance.
     assert (part["within_fraction"], part["random_baseline"]) == (round(6 / 7, 3), 0.5)
     assert part["verdict"] == "strong"
+
+
+def test_a_grouping_chance_alone_explains_is_not_a_strong_match():
+    """Nine nodes in one group and one in another: chance alone puts 82% of ties inside a
+    group. Eight ties in ten inside is fewer than chance, yet clearing the fixed 60% bar
+    called the column a "strong" match to the topology."""
+    ties = [(i, i + 1) for i in range(8)] + [(9, 0), (9, 1)]
+    report = gephi_mcp_viewer.analyze_graph(grouped(["big"] * 9 + ["small"], ties),
+                                            partition_column="team")
+
+    part = report["partition"]
+    assert (part["within_fraction"], part["random_baseline"], part["ratio_vs_random"]) == (
+        0.8, 0.82, 0.98)
+    assert part["verdict"] == "none"
