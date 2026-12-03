@@ -64,9 +64,10 @@ def test_a_colour_that_cannot_be_read_is_taken_for_mid_grey(colour):
 # ── sizes ─────────────────────────────────────────────────────────────────
 
 def test_sizes_are_summarised_by_their_smallest_middle_and_largest():
+    # Four sizes: the median is the mean of the middle two, (12 + 20) / 2.
     out = analyze_graph(graph([node("a", 0, 0, 9), node("b", 50, 0, 30), node("c", 0, 50, 12),
                                node("d", 50, 50, 20)]))
-    assert out["sizes"] == {"min": 9.0, "median": 20.0, "max": 30.0, "flat": False}
+    assert out["sizes"] == {"min": 9.0, "median": 16.0, "max": 30.0, "flat": False}
     assert out["nodes"] == 4 and out["edges"] == 0 and out["directed"] is False
 
 

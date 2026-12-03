@@ -60,6 +60,15 @@ def holes(g: nx.Graph, *, weighted: bool, measures: tuple[str, ...] = HOLE_MEASU
     node with no ties, where both are undefined (never 0). `measures` names the ones wanted, for
     a caller that needs one of them and not the cost of both."""
     weight = "weight" if weighted else None
+    if weighted:
+        # Both measures are built from shares of a node's tie strength, which a negative or
+        # non-finite weight takes outside 0 to 1.
+        for s, t, w in g.edges(data="weight"):
+            if not math.isfinite(w) or w < 0:
+                raise BrokerageError(
+                    f"The tie {s} to {t} has weight {w:g}. Weighted constraint and effective "
+                    "size read a weight as tie strength, which needs weights of zero or more. "
+                    "Use weighted=false to measure the ties without their weights.")
     compute = {"constraint": nx.constraint, "effective_size": _effective_size}
     found = {name: compute[name](g, weight=weight) for name in measures}
     return {n: {name: _defined(found[name][n]) for name in measures} for n in g}

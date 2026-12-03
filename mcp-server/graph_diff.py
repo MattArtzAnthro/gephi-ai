@@ -13,6 +13,7 @@ case is reported as a caveat instead of presented as a finding.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from typing import Any
 
@@ -43,9 +44,12 @@ def _number(attributes: dict[str, Any], column: str) -> float | None:
     for key, value in attributes.items():
         if key.replace("_", "").replace(" ", "").lower() == wanted:
             try:
-                return float(value)
+                number = float(value)
             except (TypeError, ValueError):
                 return None
+            # NaN is a statistic Gephi could not compute for the node. It is neither more nor
+            # less than any number, so it would fall through to "unchanged".
+            return None if math.isnan(number) else number
     return None
 
 

@@ -4755,7 +4755,11 @@ def _diff_profiles(before: dict, after: dict) -> list[dict]:
         if isinstance(b, (int, float)) and not isinstance(b, bool) \
                 and isinstance(a, (int, float)) and not isinstance(a, bool):
             delta = a - b
-            entry["delta"] = round(delta, 4) if isinstance(delta, float) else delta
+            if isinstance(delta, float):
+                # Four decimals, unless that would print a change as none: the density of a
+                # large graph moves in the sixth decimal when one tie goes.
+                delta = round(delta, 4) or float(f"{delta:.4g}")
+            entry["delta"] = delta
         diff.append(entry)
     return diff
 
@@ -5312,7 +5316,8 @@ async def gephi_brokerage(group_column: str | None = None, weighted: bool = Fals
 
     group_column: a node column of groups, by id or title.
     weighted: use edge weights as tie strength. Repeated ties merge with their weights added;
-      self-loops are set aside. Both are counted in set_aside.
+      self-loops are set aside. Both are counted in set_aside. Weights must be zero or more: a
+      negative weight is refused, since the measures read a weight as a share of tie strength.
     top: rows in lowest_constraint and in each top_per_role list (1 to 1,000).
     write_columns: write constraint, effective_size and, with groups, broker_<role> and
       broker_total node columns to Gephi, for sizing or colouring the map. Without it the tool

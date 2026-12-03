@@ -178,6 +178,17 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   or non-numeric weight, which gave a share of weight outside 0 to 1, and no longer stops with
   a division by zero on a node whose ties all weigh nothing: those ties are judged from their
   other end.
+- `gephi_compare_workspaces` leaves a node out of the comparison when its value in the compared
+  column is NaN on either side, which is how Gephi writes a statistic it could not compute for
+  that node. Such a node was listed as unchanged and counted as comparable.
+- `gephi_brokerage` with `weighted=true` refuses a graph that has a negative weight and names
+  the tie. Constraint and effective size read a weight as a share of a node's tie strength, so
+  a negative weight gave numbers that are not Burt's measures: a node with two contacts could
+  read an effective size of 2.83. `weighted=false` measures the same graph.
+- `gephi_whatif` no longer reports a small change as none. Deltas were rounded to four
+  decimals, so removing one tie from a 1,000-node graph read a density delta of -0.0 beside a
+  before and an after that differ. A delta that rounds to zero is now given to four significant
+  figures (-0.000002002).
 
 ### Changed
 
