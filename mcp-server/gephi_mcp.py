@@ -4325,8 +4325,9 @@ async def gephi_text_to_network(text: str | list[str], window_size: int = 4,
     generic hub, via stats.self_referential_candidates (each entry:
     {"word", "document_frequency", "document_ratio", "peak_document_count"})
     and each node's document_frequency attribute. Lower it (e.g. 0.3) for a
-    stricter check on a large or noisy corpus. One document (a single string)
-    flags nothing: every word is in 1 of 1.
+    stricter check on a large or noisy corpus. Fewer than three documents
+    flag nothing: in one (a single string) every word is in 1 of 1, and in
+    two every word is in at least half.
     exclude_self_referential: if True, flagged words are actually dropped
     from the graph, not just reported. Worth turning on for large multi-
     document corpora specifically: a high min_word_frequency floor on its

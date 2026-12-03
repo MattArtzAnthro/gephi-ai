@@ -434,8 +434,9 @@ def build_cooccurrence_graph(
     Laboratory directly. Check this list before trusting a graph, the same
     way stats.pos_filter_applied or stats.lemmatization get checked — don't
     rely on having remembered to eyeball a frequency ranking manually. With
-    one document there is no share of documents to take, so no word is
-    flagged and exclude_self_referential drops nothing.
+    fewer than three documents there is no telling share of documents to
+    take (in two, every word is in at least half), so no word is flagged and
+    exclude_self_referential drops nothing.
 
     exclude_self_referential: if True, every word flagged by
     self_referential_threshold is actually dropped from the graph before
@@ -576,8 +577,10 @@ def build_cooccurrence_graph(
     self_referential_candidates: list[dict[str, Any]] = []
     occurrences: _Occurrences | None = None
     # A share of documents needs several documents: in one passage every word is in 1 of 1,
-    # which would flag (and, with exclude_self_referential, drop) the whole vocabulary.
-    if len(documents) > 1:
+    # and in two every word is in at least half, which would flag (and, with
+    # exclude_self_referential, drop) the whole vocabulary. Three is the fewest that can tell
+    # a word most documents hold from one that only one of them does.
+    if len(documents) >= 3:
         for word, count in frequency.items():
             ratio = document_frequency[word] / len(documents)
             if ratio >= self_referential_threshold:

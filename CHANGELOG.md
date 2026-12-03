@@ -42,6 +42,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_text_to_network` flags no word from two documents.** With two documents every word is
+  in at least half of them, so the default threshold listed the whole vocabulary as
+  self-referential, and `exclude_self_referential` emptied the graph. The check now needs at
+  least three documents, as it already needed more than one.
 - **`gephi_edge_sensitivity` cuts on the weight between two nodes.** Every measure adds the
   weights of the ties between two nodes, but a weight cut was applied tie by tie: two ties of
   weight 1 between the same people, which every measure read as one tie of weight 2, were both

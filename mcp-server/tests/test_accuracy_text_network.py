@@ -39,6 +39,27 @@ def test_a_one_item_list_is_one_document_too():
     assert built["stats"]["self_referential_candidates"] == [] and len(built["nodes"]) == 6
 
 
+TWO_PASSAGES = ["kin land debt gift", "market ritual kin trade"]
+
+
+def test_two_documents_flag_no_word_as_present_in_most_documents():
+    """With two documents every word is in at least 1 of 2, half of them, so the default
+    threshold flagged the whole vocabulary, and exclude_self_referential emptied the graph."""
+    built = text_network.build_cooccurrence_graph(TWO_PASSAGES)
+    assert built["stats"]["document_count"] == 2
+    assert built["stats"]["self_referential_candidates"] == []
+
+    dropped = text_network.build_cooccurrence_graph(TWO_PASSAGES, exclude_self_referential=True)
+    assert dropped["nodes"] == built["nodes"] and len(dropped["nodes"]) == 7
+
+
+def test_three_documents_are_the_fewest_that_flag_a_word():
+    documents = [*TWO_PASSAGES, "kin feast"]
+    built = text_network.build_cooccurrence_graph(documents)
+    assert [(c["word"], c["document_frequency"]) for c in
+            built["stats"]["self_referential_candidates"]] == [("kin", 3)]
+
+
 def test_several_documents_still_flag_the_words_most_of_them_hold():
     documents = ["kin land debt", "kin gift market", "kin ritual land", "debt market"]
     built = text_network.build_cooccurrence_graph(documents, self_referential_threshold=0.5)
