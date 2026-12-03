@@ -2729,7 +2729,9 @@ async def gephi_profile_graph(include_slow: bool = False) -> str:
     afterwards) and clustering coefficient with its
     random-graph expectation
     (clustering_vs_random is the verdict: observed/expected for this exact
-    degree sequence — quote the ratio, never the raw coefficient alone).
+    degree sequence, counting each node's distinct neighbours whichever way and
+    however often the ties are stored — quote the ratio, never the raw
+    coefficient alone).
     Auto-raised flags (fragmentation, hub dominance, likely hairball,
     heavy-tailed weights, strong disassortativity, mostly one-way ties) each name their fix — act
     on them before choosing layout parameters. One call = one approval prompt

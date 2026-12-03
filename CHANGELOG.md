@@ -199,6 +199,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - `gephi_compare_nodes` gives no verdict when either value is NaN (a statistic that is undefined
   for that node). Every comparison with NaN is false, so node a at NaN against node b at 0.5
   came back as `higher: b`, and so did 0.5 against NaN. It now refuses and names the node.
+- `gephi_profile_graph`'s `clustering_expected_random`, and with it `clustering_vs_random`, counts
+  each node's distinct neighbours. It counted every stored tie, so a network whose ties were
+  written once in each direction had every degree doubled and its expectation more than
+  doubled: the karate club read 0.294 stored once and 0.677 stored both ways, which turned
+  "about twice as clustered as chance" into "less clustered than chance". Repeated ties and
+  self-loops moved it too. A graph with one tie per pair and no direction reads as before.
 
 ### Changed
 

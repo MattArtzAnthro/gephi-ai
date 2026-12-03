@@ -236,8 +236,11 @@ def structural_profile(graph: dict) -> dict:
     contacts = [len(neighbours.get(k, ())) for k in nodes]
 
     assortativity = _assortativity([(deg[s], deg[t]) for s, t in seen_edges])
-    k_mean = (2 * seen_pairs / n) if n else 0.0
-    k2_mean = (sum(d * d for d in degrees) / n) if n else 0.0
+    # Over each node's distinct neighbours, as centralization is: Gephi's clustering coefficient
+    # is measured among a node's neighbours, so a tie stored in both directions, a repeated tie
+    # or a self-loop must not raise the clustering expected of it.
+    k_mean = (sum(contacts) / n) if n else 0.0
+    k2_mean = (sum(d * d for d in contacts) / n) if n else 0.0
     # Configuration-model expectation: what clustering a random graph with
     # this exact degree sequence would show. The observed/expected ratio is
     # the verdict; the raw coefficient alone is trivia.

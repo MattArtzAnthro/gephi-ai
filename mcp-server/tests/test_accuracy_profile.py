@@ -195,3 +195,48 @@ def test_ids_with_commas_and_other_alphabets_profile_like_plain_ones():
     named = structural_profile(parsed(nx.relabel_nodes(g, dict(enumerate(names)))))
     for key in ("density", "degree", "components", "centralization", "isolates"):
         assert named[key] == plain[key]
+
+
+# ── The clustering a random graph with these degrees would have ──────────────
+
+def newman_expected_clustering(simple: nx.Graph) -> float:
+    """(<k^2> - <k>)^2 / (n <k>^3) over each node's number of neighbours (Newman 2003)."""
+    degrees = [d for _, d in simple.degree()]
+    n = len(degrees)
+    k1, k2 = sum(degrees) / n, sum(d * d for d in degrees) / n
+    return (k2 - k1) ** 2 / (n * k1 ** 3)
+
+
+def test_the_expected_clustering_is_the_same_however_the_ties_are_stored():
+    # Gephi measures clustering among each node's neighbours, so the expectation it is divided
+    # by has to count neighbours too. The karate club written once each way is the same club:
+    # counting every stored tie doubled each degree and put the expectation at 0.677 where it
+    # is 0.294, which turned "twice as clustered as chance" into "less clustered than chance".
+    club = nx.karate_club_graph()
+    once = structural_profile(parsed(club))["clustering_expected_random"]
+    each_way = nx.DiGraph(list(club.edges()) + [(v, u) for u, v in club.edges()])
+    each_way.add_nodes_from(club)
+    twice = structural_profile(parsed(each_way, directed=True))["clustering_expected_random"]
+
+    assert once == pytest.approx(newman_expected_clustering(club), abs=6e-7)
+    assert once == pytest.approx(0.293734, abs=1e-6)
+    assert twice == once
+
+
+def test_the_expected_clustering_sets_repeated_ties_and_self_loops_aside():
+    club = nx.karate_club_graph()
+    graph = parsed(club)
+    graph["edges"] += graph["edges"][:10] + [{"source": str(n), "target": str(n)} for n in club]
+
+    assert structural_profile(graph)["clustering_expected_random"] == pytest.approx(
+        newman_expected_clustering(club), abs=6e-7)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_a_directed_graph_s_expected_clustering_counts_each_node_s_neighbours(seed):
+    g = nx.gnp_random_graph(8 + 3 * seed, 0.2, seed=seed, directed=True)
+    g.add_edge(0, 1)
+    measured = structural_profile(parsed(g, directed=True))["clustering_expected_random"]
+
+    assert measured == pytest.approx(newman_expected_clustering(nx.Graph(g.to_undirected())),
+                                     abs=6e-7)
