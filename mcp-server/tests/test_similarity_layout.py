@@ -504,6 +504,79 @@ def test_the_exact_solvers_draw_the_same_picture(monkeypatch):
         assert worst < 1e-3, "on a 900-unit map the two solvers disagree"
 
 
+# ─── Repeated eigenvalues: the second look after the first solve ─
+
+def _repeated_top(n, copies):
+    """A diagonal operator whose largest eigenvalue, 1, is held by its first `copies` rows."""
+    import scipy.sparse as sp
+
+    values = np.r_[np.ones(copies), np.linspace(0.9, -0.9, n - copies)]
+    return sp.diags_array(values).tocsr(), values
+
+
+def _assert_the_largest_eigenpairs(op, values, w, v):
+    k = len(w)
+    assert np.allclose(np.sort(w)[::-1], np.sort(values)[::-1][:k], atol=1e-8), w
+    assert np.abs(op @ v - v * w).max() < 1e-8, "each column is an eigenvector for its value"
+    assert np.allclose(v.T @ v, np.eye(k), atol=1e-8), "copies of a repeated value are distinct"
+
+
+def _solves(monkeypatch):
+    """Records the eigenvalues each solve found: the first solve's, then one per later look."""
+    found = []
+    real = similarity._eigsh
+
+    def spy(*args, **kwargs):
+        w, v = real(*args, **kwargs)
+        found.append(w.copy())
+        return w, v
+
+    monkeypatch.setattr(similarity, "_eigsh", spy)
+    return found
+
+
+def test_copies_of_a_repeated_eigenvalue_the_first_solve_missed_are_found(monkeypatch):
+    n, k = 200, 5
+    op, values = _repeated_top(n, 6)
+    found = _solves(monkeypatch)
+
+    w, v = similarity._largest(op, k, [f"n{i}" for i in range(n)], 3.0, None)
+
+    _assert_the_largest_eigenpairs(op, values, w, v)
+    missed = k - int(np.isclose(found[0], 1.0).sum())
+    assert missed > 0, "the first solve kept smaller values in place of copies of 1"
+    assert len(found) == 1 + missed + 1, "one look per missed copy, and one that ends it"
+    assert np.allclose(np.concatenate(found[1:]), 1.0), \
+        "the last look found the sixth copy, which is no larger than what is kept"
+
+
+@pytest.mark.parametrize("copies", [3, 5])
+def test_a_first_solve_that_found_none_of_the_largest_is_replaced_whole(monkeypatch, copies):
+    # The only way the second look runs its full length: the first start vector has nothing
+    # in the top eigenspace (exact zeros, which a diagonal operator keeps exact), and that
+    # space is at least k wide, so every pair the first solve kept is wrong.
+    n, k = 200, 3
+    op, values = _repeated_top(n, copies)
+    real = similarity._start_vector
+
+    def blind_first(ids, salt=0):
+        vector = real(ids, salt).copy()
+        if salt == 0:
+            vector[:copies] = 0.0
+        return vector
+
+    monkeypatch.setattr(similarity, "_start_vector", blind_first)
+    found = _solves(monkeypatch)
+
+    w, v = similarity._largest(op, k, [f"n{i}" for i in range(n)], 3.0, None)
+
+    assert found[0].max() == pytest.approx(0.9), "the first solve saw no copy of 1"
+    assert len(found) == 1 + k and np.allclose(np.concatenate(found[1:]), 1.0), \
+        "every one of the k looks found a larger value"
+    _assert_the_largest_eigenpairs(op, values, w, v)
+    assert np.abs(v[copies:]).max() < 1e-8, "nothing of what the first solve kept is left"
+
+
 # ─── Running out: an approximate layout and a note, never minutes of work ───
 
 def _unpeelable_ring_lattice(n):
