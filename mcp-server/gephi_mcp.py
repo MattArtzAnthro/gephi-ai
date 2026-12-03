@@ -5187,7 +5187,9 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
     1,000) whose ties are swapped so every node keeps its degree (in and out separately when
     directed), with no self-loop or repeated tie. The rewired graphs form one chain: 10 swap
     attempts per edge before the first, then one per edge between graphs; a refused attempt
-    still counts, which keeps the draw uniform over graphs with these degrees.
+    still counts, which keeps the draw uniform over the graphs the swaps reach. Undirected that
+    is every graph with these degrees. Directed, a swap cannot reverse a three-node cycle, so a
+    rare graph with these degrees can be out of reach.
 
     seed: repeats a run exactly; when omitted one is drawn and returned.
 

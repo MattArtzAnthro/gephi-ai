@@ -42,6 +42,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_compare_to_random` says what its directed rewiring can reach.** It said the rewired
+  graphs are drawn uniformly from every graph with the same degrees. A swap of two directed ties
+  cannot reverse a three-node cycle, so in theory a graph with those degrees can be out of reach;
+  it now says the draw is uniform over the graphs the swaps reach. A new test shows a directed
+  chain reaching all 23 graphs of one degree class, a reversed cycle among them, about equally
+  often.
 - **`gephi_visual_qa` calls a grouping "strong" only when it beats chance.** Clearing 60% of ties
   inside groups was enough, but with one large group chance alone puts most ties inside it: nine
   nodes in one group and one in another expect 82%, so 80% was called a strong match. A strong

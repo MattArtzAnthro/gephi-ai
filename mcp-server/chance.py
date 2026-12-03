@@ -287,7 +287,10 @@ def rewired(g: nx.Graph, count: int, seed: int | random.Random) -> Iterator[nx.G
     one attempt per edge between graphs. An attempt trades the ends of two ties and is refused
     when it would make a self-loop or a repeated tie, so every graph stays simple; a refused
     attempt leaves the graph as it was and still counts, which keeps the draw uniform over the
-    graphs with these degrees. A graph where no attempt in the burn-in succeeds is refused.
+    graphs the swaps can reach: every graph with these degrees when undirected. Directed, a swap
+    cannot reverse a three-node cycle, so some graphs with these degrees can be out of reach; in
+    an exhaustive check of directed graphs of up to five nodes that happened only where no swap
+    succeeds at all. A graph where no attempt in the burn-in succeeds is refused.
     """
     for chain in _rewirings(g, count, seed):
         yield chain.graph()
@@ -315,7 +318,8 @@ class _Chain:
     directed swap it needs no directed path of three steps, so two-mode graphs (people to
     organisations) can be rewired. Either way a move that would make a self-loop or a repeated
     tie is refused. Each move is its own reverse and equally likely both ways, so counting every
-    attempt, refused or not, makes the chain's resting distribution uniform.
+    attempt, refused or not, makes the chain's resting distribution uniform over the graphs it
+    can reach (see `rewired` for the directed limit).
     """
 
     def __init__(self, g: nx.Graph) -> None:

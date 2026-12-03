@@ -6,7 +6,9 @@ The oracles are hand-worked values on small graphs, networkx's own functions for
 and the expectation under random labelling for the shuffles.
 """
 
+import itertools
 import random
+from collections import Counter
 
 import networkx as nx
 import pytest
@@ -745,6 +747,33 @@ def test_r3_1_rewired_graphs_are_drawn_uniformly_over_graphs_with_the_degrees():
     # the pairs of triangles about 0.20 instead of 10 / 70.
     cycle = graph([(f"c{i}", f"c{(i + 1) % 6}") for i in range(6)])
     assert _two_triangle_share(cycle, 20_000, seed=33) == pytest.approx(10 / 70, abs=0.02)
+
+
+def _same_degree_digraphs(pairs):
+    """Every simple directed graph with these in- and out-degrees, found by joining each
+    out-end to each in-end in every order: independent of the chain under test."""
+    outs, ins = [u for u, _ in pairs], [v for _, v in pairs]
+    found = set()
+    for order in itertools.permutations(ins):
+        ties = list(zip(outs, order, strict=True))
+        if all(u != v for u, v in ties) and len(set(ties)) == len(ties):
+            found.add(frozenset(ties))
+    return found
+
+
+def test_r3_1_directed_rewiring_reaches_every_graph_with_the_degrees_and_draws_them_evenly():
+    """A swap of two directed ties cannot reverse a three-node cycle. Here b -> c -> d -> b can
+    only become b -> d -> c -> b by way of other graphs, and the chain still reaches all 23
+    graphs with these degrees, each about 1 time in 23."""
+    pairs = [("a", "b"), ("a", "c"), ("a", "d"), ("b", "c"), ("c", "d"), ("d", "b"), ("e", "f")]
+    every = _same_degree_digraphs(pairs)
+    assert len(every) == 23
+    assert frozenset([("a", "b"), ("a", "c"), ("a", "d"), ("b", "d"), ("d", "c"), ("c", "b"),
+                      ("e", "f")]) in every
+    drawn = Counter(frozenset(h.edges()) for h in chance.rewired(nx.DiGraph(pairs), 20_000,
+                                                                  seed=40))
+    assert set(drawn) == every
+    assert all(count / 20_000 == pytest.approx(1 / 23, abs=0.01) for count in drawn.values())
 
 
 def test_r3_1_a_graph_whose_ties_cannot_move_at_all_is_refused_but_one_that_rarely_can_is_not():
