@@ -1,6 +1,6 @@
 {
   "name": "gephi-network-analysis",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "AI-powered network analysis, visualization, and export using Gephi Desktop through 126 local MCP tools and guided workflows.",
   "author": {
     "name": "Matt Artz",

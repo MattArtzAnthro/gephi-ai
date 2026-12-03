@@ -6,7 +6,7 @@
 
     <groupId>org.gephi.plugins</groupId>
     <artifactId>gephi-ai</artifactId>
-    <version>1.8.0</version>
+    <version>1.9.0</version>
     <packaging>nbm</packaging>
 
     <name>Gephi AI</name>

@@ -4,7 +4,7 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## Java plugin 1.9.0 / MCP server 1.26.0 / workflow packages 1.25.0
 
 ### Added
 - **`gephi_export_web_map`: a map to share.** It writes the current map as one HTML file that
