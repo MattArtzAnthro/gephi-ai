@@ -5433,7 +5433,8 @@ async def gephi_compare_nodes(id_a: str, id_b: str, metric: str) -> str:
 
     Returns {success, metric, a, b, higher, difference}. `higher` is the id of
     the larger value, or null on a tie. `difference` is abs(a - b). A value that
-    is NaN (a statistic undefined for that node) is refused: it ranks nowhere.
+    is NaN (a statistic undefined for that node) is refused: it ranks nowhere, and so is a
+    true/false column, which is a yes or no rather than a measure.
     """
     def _value(node: dict) -> Any:
         attrs = node.get("attributes") or {}
@@ -5457,7 +5458,8 @@ async def gephi_compare_nodes(id_a: str, id_b: str, metric: str) -> str:
         return fmt({"success": False,
                     "error": f"metric {metric!r} not found on node(s) {missing} — "
                              f"compute that statistic first, then compare."})
-    if not isinstance(va, (int, float)) or not isinstance(vb, (int, float)):
+    # A boolean is a yes or no, not a measure, though Python counts True as 1.
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (va, vb)):
         return fmt({"success": False,
                     "error": f"metric {metric!r} is not numeric (got {va!r}, {vb!r})."})
     unranked = [nid for nid, v in ((id_a, va), (id_b, vb)) if math.isnan(v)]

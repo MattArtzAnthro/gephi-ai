@@ -42,6 +42,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   claims, and the claim-verifier routes broker claims here rather than to betweenness alone.
 
 ### Fixed
+- **`gephi_compare_nodes` refuses a true/false column.** Python counts true as 1, so a node marked
+  true was named "higher" than one marked false, and than a node with a real score of 0.5. A yes
+  or no is not a measure; the tool now says the column is not numeric.
 - **`gephi_compare_partitions` reports a tie for the most common value.** When two known values
   were held by equally many members of a detected group, it named the later one by name as what
   the group "mostly" holds, a winner the data does not pick. A tied group now lists every tied

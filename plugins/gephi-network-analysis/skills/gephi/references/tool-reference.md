@@ -502,7 +502,7 @@ Start with `gephi_health_check`. Then check which workspace is open (`gephi_list
 ### gephi_compare_nodes
 - **Method**: reads both nodes (`GET /graph/node/get/{id}`) and compares one metric
 - **Params**: `{id_a: str, id_b: str, metric: str}`. `metric` is a node attribute (`"Betweenness Centrality"`, `"Degree"`, `"pageranks"`, `"frequency"`) or a built-in field (`"size"`); attributes are checked before top-level fields
-- **Returns**: `{success, metric, a, b, higher, difference}`. `higher` is the id of the larger value (null on a tie); `difference` is `abs(a-b)`. Errors clearly if the metric column is absent from a node (compute that statistic first). Refuses when either value is NaN (the statistic is undefined for that node), since NaN ranks neither above nor below.
+- **Returns**: `{success, metric, a, b, higher, difference}`. `higher` is the id of the larger value (null on a tie); `difference` is `abs(a-b)`. Errors clearly if the metric column is absent from a node (compute that statistic first). Refuses when either value is NaN (the statistic is undefined for that node), since NaN ranks neither above nor below, and when either is true or false, which is a yes or no rather than a measure.
 - **Notes**: the deterministic answer to "is X more [central/connected] than Y". See references/claim-verification.md.
 
 ### gephi_claim_record

@@ -54,3 +54,13 @@ async def test_an_infinite_value_still_compares(rec):
     out = await compare(rec, math.inf, 7.0)
 
     assert out["higher"] == "a"
+
+
+@pytest.mark.parametrize("a,b", [(True, False), (True, 0.5), (0.5, False)])
+async def test_a_yes_or_no_column_gives_no_verdict(rec, a, b):
+    """A boolean is a yes or no, not a measure: True counted as 1 named a node "higher" than one
+    marked False, and higher than a node with a real score of 0.5."""
+    out = await compare(rec, a, b)
+
+    assert out["success"] is False
+    assert out["error"] == f"metric 'eigencentrality' is not numeric (got {a!r}, {b!r})."
