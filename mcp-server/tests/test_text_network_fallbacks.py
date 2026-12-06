@@ -11,6 +11,7 @@ import pathlib
 import sys
 import types
 
+import conftest
 import pytest
 
 import text_network
@@ -91,9 +92,11 @@ def test_the_language_data_is_looked_for_once(unprobed, monkeypatch):
 
 
 def _installed(resource):
+    """Where this machine keeps an nltk resource. conftest hides the data from the suite; these
+    tests copy what they need into a folder of their own, so they look where nltk looked before."""
     nltk = pytest.importorskip("nltk")
     try:
-        return pathlib.Path(str(nltk.data.find(resource)))
+        return pathlib.Path(str(nltk.data.find(resource, paths=conftest.NLTK_DATA_HIDDEN_FROM)))
     except LookupError:
         pytest.skip(f"{resource} is not installed on this machine")
 
@@ -181,3 +184,12 @@ def test_excerpts_for_a_word_come_from_every_document_that_has_it_fullest_first(
     assert budget["context"] == ["[3x in this document] Budget talks: the budget grew and the budget shrank.",
                                  "The budget was late.",
                                  "Nobody read the budget."]
+
+
+def test_the_suite_sees_no_nltk_data_as_ci_sees_none():
+    """conftest hides this machine's nltk data, so a test that needs WordNet without saying so
+    fails here as it fails in CI, which installs none."""
+    nltk = pytest.importorskip("nltk")
+    assert all(pathlib.Path(p).name == "no-nltk-data" for p in nltk.data.path), nltk.data.path
+    with pytest.raises(LookupError):
+        nltk.data.find("corpora/wordnet.zip")

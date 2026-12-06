@@ -8,12 +8,21 @@ and the expectation under random labelling for the shuffles.
 
 import itertools
 import random
+import re
 from collections import Counter
 
 import networkx as nx
 import pytest
 
 import chance
+
+#: chance follows networkx 3.7's Louvain step for step. Earlier networkx (the one Python 3.11
+#: installs) finds other communities for the same seed, so a test that compares chance with
+#: networkx's own Louvain runs only against 3.7 or later.
+_NX = tuple(int(p) for p in re.match(r"(\d+)\.(\d+)", nx.__version__).groups())
+NX_LOUVAIN = _NX >= (3, 7)
+needs_nx_louvain = pytest.mark.skipif(
+    not NX_LOUVAIN, reason=f"compares with networkx 3.7's Louvain; this is networkx {nx.__version__}")
 
 # Two triangles joined by one tie: groups X = {a, b, c} and Y = {d, e, f}.
 TRIANGLES = [("a", "b"), ("b", "c"), ("a", "c"), ("d", "e"), ("e", "f"), ("d", "f"), ("c", "d")]
@@ -857,6 +866,7 @@ def louvain_cases(directed):
     yield looped
 
 
+@needs_nx_louvain
 @pytest.mark.parametrize("directed", [False, True])
 def test_modularity_is_networkx_louvain_modularity_and_draws_for_the_same_seed(directed):
     for case, g in enumerate(louvain_cases(directed)):
@@ -868,6 +878,7 @@ def test_modularity_is_networkx_louvain_modularity_and_draws_for_the_same_seed(d
             assert mine.getstate() == reference.getstate(), (case, seed)
 
 
+@needs_nx_louvain
 @pytest.mark.parametrize("directed", [False, True])
 def test_louvain_finds_the_communities_networkx_finds_for_the_same_seed(directed):
     for case, g in enumerate(louvain_cases(directed)):
@@ -884,6 +895,23 @@ def test_modularity_of_a_graph_with_no_ties_is_zero_and_draws_nothing(directed):
     before = rng.getstate()
     assert chance._modularity(g, rng) == 0
     assert rng.getstate() == before
+
+
+@pytest.mark.parametrize("directed", [False, True])
+@pytest.mark.parametrize("ties", [[], [("a", "b", 0.0), ("b", "c", 0.0)], [("a", "b", 1.0), ("b", "c", -1.0)]])
+def test_modularity_of_ties_that_weigh_nothing_is_zero_where_networkx_divides_by_their_total(
+        monkeypatch, directed, ties):
+    """networkx before 3.7, the one Python 3.11 installs, divides by the total weight of the ties
+    instead of returning 0. A modularity that does what that version does must not reach it."""
+    def divides_by_the_total(g, communities, weight="weight", resolution=1):
+        return 1 / g.size(weight=weight)
+
+    monkeypatch.setattr(nx.community, "modularity", divides_by_the_total)
+    g = nx.DiGraph() if directed else nx.Graph()
+    g.add_nodes_from("abcd")
+    g.add_weighted_edges_from(ties)
+
+    assert chance._modularity(g, random.Random(1)) == 0
 
 
 @pytest.mark.parametrize("directed", [False, True])
@@ -999,6 +1027,7 @@ def test_other_weights_are_added_up_afresh_as_before(weight, directed, monkeypat
     assert improved and 1 < len(set(community)) < len(community)
 
 
+@needs_nx_louvain
 @pytest.mark.parametrize("directed", [False, True])
 def test_a_rewired_graph_is_measured_from_its_ties_as_from_the_graph_itself(directed):
     """structure() measures each rewired graph from the chain's list of ties. The rows Louvain
@@ -1080,6 +1109,7 @@ def test_ties_that_weigh_nothing_in_total_leave_each_node_alone_as_networkx_leav
         found = chance._louvain(g, random.Random(1))
     except ZeroDivisionError:
         found = "divided by the total weight, which is 0"
-    assert found == nx.community.louvain_communities(g, seed=random.Random(1))
+    if NX_LOUVAIN:  # earlier networkx divides by the total itself
+        assert found == nx.community.louvain_communities(g, seed=random.Random(1))
     assert found == [{"a"}, {"b"}, {"c"}, {"d"}]
     assert chance._modularity(g, random.Random(1)) == 0

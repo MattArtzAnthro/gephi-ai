@@ -464,10 +464,11 @@ class ApiAnalysisTest extends ApiTestBase {
         final JsonObject made = ok(post("/filter/apply",
             "{'name': 'Degree Range', 'params': {'range': [2, 100]}, 'action': 'new_workspace'}"));
 
-        // Gephi copies the subgraph into the workspace on a thread of its own.
+        // Gephi makes the workspace and copies the subgraph into it on a thread of its own, so
+        // the workspace may not be listed yet when the call returns.
         JsonArray list = ok(get("/workspace/list")).getAsJsonArray("workspaces");
         long deadline = System.currentTimeMillis() + 10_000;
-        while (list.get(1).getAsJsonObject().get("node_count").getAsInt() != 3
+        while ((list.size() < 2 || list.get(1).getAsJsonObject().get("node_count").getAsInt() != 3)
             && System.currentTimeMillis() < deadline) {
             Thread.sleep(50);
             list = ok(get("/workspace/list")).getAsJsonArray("workspaces");

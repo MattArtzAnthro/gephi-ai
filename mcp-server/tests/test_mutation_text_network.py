@@ -208,16 +208,15 @@ def test_treebank_tags_collapse_to_five_classes(tag, coarse):
 
 
 def test_wordnet_is_told_the_part_of_speech_so_verbs_and_adjectives_lemmatize():
-    if not tn.LEMMATIZATION_AVAILABLE:
-        pytest.skip("NLTK wordnet/tagger data not installed in this environment")
-    from nltk.corpus import wordnet
+    # The constants live in nltk's code, not its data, so this runs without WordNet installed.
+    from nltk.corpus.reader.wordnet import ADJ, ADV, NOUN, VERB
 
-    assert tn._wordnet_pos("JJR") == wordnet.ADJ
-    assert tn._wordnet_pos("VBD") == wordnet.VERB
-    assert tn._wordnet_pos("RBR") == wordnet.ADV
-    assert tn._wordnet_pos("NNS") == wordnet.NOUN
-    assert tn._wordnet_pos("jj") == wordnet.NOUN and tn._wordnet_pos("rb") == wordnet.NOUN
-    assert len({wordnet.ADJ, wordnet.VERB, wordnet.ADV, wordnet.NOUN}) == 4
+    assert tn._wordnet_pos("JJR") == ADJ
+    assert tn._wordnet_pos("VBD") == VERB
+    assert tn._wordnet_pos("RBR") == ADV
+    assert tn._wordnet_pos("NNS") == NOUN
+    assert tn._wordnet_pos("jj") == NOUN and tn._wordnet_pos("rb") == NOUN
+    assert len({ADJ, VERB, ADV, NOUN}) == 4
 
 
 def test_without_a_tagger_tokens_come_back_as_written(no_tagger, monkeypatch):

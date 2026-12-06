@@ -464,7 +464,12 @@ def _modularity(g: nx.Graph | _Chain, rng: random.Random) -> float:
     counts networkx would add up are whole numbers, and the same sum comes from the rows Louvain
     already holds without building a graph for networkx to read."""
     if not isinstance(g, _Chain):
-        return float(nx.community.modularity(g, _louvain(g, rng)))
+        communities = _louvain(g, rng)
+        # Ties that weigh nothing in total give 0, as networkx 3.7 gives it; earlier networkx
+        # (the one Python 3.11 installs) divides by that total.
+        if g.size(weight="weight") == 0:
+            return 0.0
+        return float(nx.community.modularity(g, communities))
     out, into = g.rows()
     community = [0] * len(out)
     for group, members in enumerate(_communities(out, into, g.directed, rng)):

@@ -261,7 +261,7 @@ class ApiViewExportTest extends ApiTestBase {
     @Test
     void previewSettingsAreSetAndReadBack() throws Exception {
         JsonObject r = ok(post("/preview/settings", "{'background-color': '#ff0000', 'edge.thickness': 2.5,"
-            + " 'node.label.font': 'Arial 12 Bold', 'edge.color': 'source', 'node.opacity': '50',"
+            + " 'node.label.font': 'Serif 14 Italic', 'edge.color': 'source', 'node.opacity': '50',"
             + " 'node.label.show': 'true'}"));
 
         assertEquals(6, r.get("properties_set").getAsInt());
@@ -269,7 +269,9 @@ class ApiViewExportTest extends ApiTestBase {
         JsonObject settings = ok(get("/preview/settings")).getAsJsonObject("settings");
         assertEquals("#ff0000", settings.get("background.color").getAsString(), settings.toString());
         assertEquals(2.5, settings.get("edge.thickness").getAsDouble(), 1e-6);
-        assertEquals("Arial 12 Bold", settings.get("node.label.font").getAsString());
+        // A logical font: every JVM has it, so the family read back is the one asked for. A named
+        // font such as Arial comes back as Dialog on a machine without it, as on CI's Linux.
+        assertEquals("Serif 14 Italic", settings.get("node.label.font").getAsString());
         assertEquals("original", settings.get("edge.color").getAsString(), "source is stored as original");
         assertEquals(50.0, settings.get("node.opacity").getAsDouble(), 1e-6);
         assertTrue(settings.get("node.label.show").getAsBoolean());

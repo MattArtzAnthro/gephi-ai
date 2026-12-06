@@ -19,6 +19,10 @@ unless GEPHI_SKIP_UPDATE_CHECK is set, so every test starts with it set, and a t
 check unsets it and stands in for the HTTP client. Behind that, name lookups and connections to
 anything but this machine are refused and counted, and a test that made one fails even when the
 code under test swallowed the refusal (the version check does). test_no_network.py guards this.
+A test marked @pytest.mark.network is left alone; it must gate itself on an opt-in variable.
+
+No test sees this machine's nltk language data: CI installs none, and a test that quietly needed
+it passed here and failed there.
 """
 
 import contextlib
@@ -34,6 +38,22 @@ for _name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_C
               "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
               "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"):
     os.environ.pop(_name, None)
+
+
+def _hide_nltk_data() -> list[str] | None:
+    """Point nltk at an empty folder, so the suite sees the language data CI sees: none. A test
+    that passed only because this machine has WordNet installed would fail in CI and pass here.
+    Returns the paths nltk searched before, or None without nltk."""
+    try:
+        import nltk.data
+    except ImportError:
+        return None
+    before = list(nltk.data.path)
+    nltk.data.path[:] = [os.path.join(os.path.dirname(__file__), "no-nltk-data")]
+    return before
+
+
+NLTK_DATA_HIDDEN_FROM = _hide_nltk_data()
 
 
 #: The lookup every test has replaced, kept so one test can check where it really points.
@@ -105,8 +125,13 @@ def no_network():
 
 
 @pytest.fixture(autouse=True)
-def _no_network(monkeypatch):
+def _no_network(request, monkeypatch):
     monkeypatch.setenv("GEPHI_SKIP_UPDATE_CHECK", "1")
+    if request.node.get_closest_marker("network") is not None:
+        # A test that is about the network says so with @pytest.mark.network, and gates itself
+        # on an opt-in variable (the real bundle build is one).
+        yield []
+        return
     with no_network() as attempts:
         yield attempts
 

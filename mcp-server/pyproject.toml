@@ -115,6 +115,9 @@ exclude = ["mutants", "dist", ".venv", "**/__pycache__", "**/.*"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "network: reaches the network on purpose; the no-network guard leaves it alone, and it runs only when its opt-in variable is set",
+]
 
 [tool.coverage.run]
 branch = true

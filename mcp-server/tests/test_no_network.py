@@ -97,3 +97,14 @@ async def test_the_health_check_asks_nobody_when_the_lookup_is_off(monkeypatch):
     monkeypatch.setattr(gephi_mcp.httpx, "AsyncClient", no_client)
     out = await gephi_mcp.gephi_health_check()
     assert '"success": true' in out
+
+
+@pytest.mark.network
+def test_a_test_marked_network_may_reach_for_it(_no_network):
+    # The guard is off: socket's own lookup is in place, and nothing is being counted.
+    assert "no_network" not in socket.getaddrinfo.__qualname__
+    assert _no_network == []
+
+
+def test_an_unmarked_test_still_has_the_guard():
+    assert "no_network" in socket.getaddrinfo.__qualname__

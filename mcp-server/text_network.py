@@ -111,16 +111,17 @@ def tokenize(text: str) -> list[str]:
 def _wordnet_pos(treebank_tag: str) -> str:
     """Map a Penn Treebank POS tag to the WordNet POS category the
     lemmatizer needs (it defaults to noun otherwise, which mislemmatizes
-    verbs, e.g. "running" would stay "running" instead of becoming "run")."""
-    from nltk.corpus import wordnet as _wordnet
+    verbs, e.g. "running" would stay "running" instead of becoming "run").
 
+    The letters are WordNet's own constants (wordnet.ADJ is "a", and so on), written out because
+    reading them from nltk.corpus.wordnet loads the WordNet data, which may not be installed."""
     if treebank_tag.startswith("J"):
-        return _wordnet.ADJ
+        return "a"
     if treebank_tag.startswith("V"):
-        return _wordnet.VERB
+        return "v"
     if treebank_tag.startswith("R"):
-        return _wordnet.ADV
-    return _wordnet.NOUN
+        return "r"
+    return "n"
 
 
 def _coarse_pos(treebank_tag: str) -> str:

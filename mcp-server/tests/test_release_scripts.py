@@ -253,6 +253,7 @@ def _pypi_reachable():
         return False
 
 
+@pytest.mark.network
 def test_real_build_ships_the_locked_bundle(tmp_path):
     """Packs a temp copy with the real uv and npx, which reach PyPI and npm, so it runs only
     when GEPHI_AI_REQUIRE_REAL_BUILD=1; then anything that stops it is a failure."""
