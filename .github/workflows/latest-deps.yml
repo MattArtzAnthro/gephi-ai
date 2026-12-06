@@ -1,0 +1,40 @@
+name: Latest dependencies
+
+# CI tests against uv.lock. This tries the newest releases of every dependency, so a library
+# release that breaks the server (nltk and networkx each have) turns up here, in one run, rather
+# than in the next lock update or in a user's fresh install. It never blocks a push.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-server:
+    name: MCP server against the newest dependencies (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The requires-python floor and the newest version CI tests.
+        python-version: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the newest releases
+        working-directory: mcp-server
+        run: pip install --upgrade -e ".[dev]"
+      - name: Show what was installed
+        working-directory: mcp-server
+        run: pip freeze
+      - name: Test
+        working-directory: mcp-server
+        run: python -m pytest -q

@@ -254,6 +254,29 @@ def test_ci_enforces_both_coverage_floors_and_the_hook_test():
     assert "<goal>check</goal>" in pom and "jacoco-maven-plugin" in pom
 
 
+def test_ci_tests_the_locked_versions_and_a_weekly_job_tries_the_newest():
+    """CI once installed with pip, which takes the newest release of everything, so it judged
+    other libraries than the uv.lock that scripts/check.sh and the Desktop bundle use, and a
+    commit green here went red there. The newest releases are tried on a schedule instead."""
+    ci = _read(".github/workflows/ci.yml")
+    assert "uv sync --locked --extra dev" in ci
+    assert "pip install" not in ci.split("mcp-server:", 1)[1].split("\n  scripts:", 1)[0]
+    latest = _read(".github/workflows/latest-deps.yml")
+    assert "schedule:" in latest and 'pip install --upgrade -e ".[dev]"' in latest
+    dependabot = _read(".github/dependabot.yml")
+    for ecosystem in ("github-actions", "uv", "maven"):
+        assert f"package-ecosystem: {ecosystem}" in dependabot, ecosystem
+    assert 'dependency-name: "org.gephi:*"' in dependabot
+
+
+def test_the_release_waits_for_ci_before_anything_is_published():
+    """A PyPI version cannot be unpublished, so the CI gate comes before the PyPI step."""
+    releasing = _read("RELEASING.md")
+    gate = releasing.find("scripts/ci-green.sh release/v<server-version>")
+    assert 0 < gate < releasing.find("**Publish the server to PyPI**")
+    assert (REPO / "scripts/ci-green.sh").is_file()
+
+
 def test_the_plugin_build_lists_no_retired_repository():
     """oss.sonatype.org no longer resolves; every lookup that reaches it fails, jdtls's included."""
     assert "oss.sonatype.org" not in _read("gephi-ai-plugin/pom.xml")

@@ -48,7 +48,8 @@ Graph-changing tools run one at a time within one server process, so parallel to
 ## Development
 
 ```bash
-pip install -e ".[dev]"
+uv sync --locked --extra dev   # the versions in uv.lock, which CI tests with
+source .venv/bin/activate
 ruff check .
 mypy ./*.py gephi_mcp_viewer
 python -m pytest -q --cov   # fails below the coverage floor in pyproject.toml

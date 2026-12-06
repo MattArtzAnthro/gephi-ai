@@ -176,6 +176,24 @@ checksum is in `latest.json`.
    `caveats.json` is rewritten by a local probe run and the wheel was built afterwards. Every test
    passed throughout.
 
+   **Then run CI on the release commit** before anything leaves this machine. Commit the release,
+   push it to a branch of its own (the token note in step 8 applies), and wait for CI there:
+
+   ```bash
+   git push origin HEAD:refs/heads/release/v<server-version>
+   scripts/ci-green.sh release/v<server-version> \
+     --allow-job "Desktop bundle entry point (ubuntu-latest)"
+   ```
+
+   It starts CI on that branch, waits for it, and exits non-zero naming every job that did not
+   pass. The allowed job builds the Desktop bundle, which cannot resolve a server version PyPI does
+   not have yet; leave the flag off for a release that does not change the server. Publish nothing
+   until it passes. Step 8 then pushes this same commit to `main`, and the branch can be deleted.
+
+   It exists because v1.26.0 went to PyPI and its GitHub release from a commit whose CI failed on
+   five counts that no local run showed: the Mac had WordNet data and the Arial font that CI's
+   Linux runners lack, and Python 3.11 installs an older networkx.
+
 6. **Publish the server to PyPI** (skip if the server did not change). Both plugin
    `.mcp.json` files pin the server version and resolve it from PyPI, so an unpublished pin
    fails on install for anyone who reinstalls.

@@ -4,6 +4,31 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+### Fixed
+- **`gephi_compare_to_random` no longer fails on Python 3.11 when the ties weigh nothing.** A
+  graph with no ties, or with weights that add up to 0, now reports modularity 0. Python 3.11
+  installs networkx 3.6, whose modularity divided by the total weight; 3.7 returns 0.
+- **Lemmatization in text networks no longer needs WordNet just to name a part of speech.** The
+  probe read WordNet's part-of-speech letters from the WordNet data, so the test suite passed
+  only on a machine that had the data installed.
+
+### Changed
+- **CI tests the versions in `uv.lock`**, which the Desktop bundle ships and `scripts/check.sh`
+  tests with, rather than the newest release of every dependency. A new weekly workflow,
+  Latest dependencies, tries the newest releases on Python 3.11 and 3.14 and never blocks a push.
+  Dependabot now proposes `uv.lock` and Maven updates as pull requests, a week after each
+  release; Gephi's own libraries are left to a Gephi release.
+- **CI builds the Java plugin on Java 17 and 21**; `scripts/check.sh` builds with 21.
+- **The test suite sees no nltk data**, as CI sees none, and refuses the network except in a test
+  marked `@pytest.mark.network`, which gates itself on an opt-in variable. The real bundle build
+  is one, and it had been refused since the network guard landed.
+- **Releases wait for CI.** `scripts/ci-green.sh` runs CI on the pushed release branch and fails
+  unless every job passed; RELEASING.md runs it before the PyPI step.
+- Two Java tests no longer depend on the machine: the preview-font test uses a font every JVM
+  has, and the filter-to-workspace test waits for the workspace to be listed.
+
 ## Java plugin 1.9.0 / MCP server 1.26.0 / workflow packages 1.25.0
 
 ### Added

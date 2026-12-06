@@ -11,3 +11,29 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The server's uv.lock, which CI and the Desktop bundle install. A lock update arrives as a
+  # pull request whose CI runs against the new versions before anything ships with them.
+  - package-ecosystem: uv
+    directory: /mcp-server
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+
+  # The Java plugin's build and test libraries. Gephi itself is left alone: raising
+  # gephi.version is a release of its own (RELEASING.md).
+  - package-ecosystem: maven
+    directory: /gephi-ai-plugin
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "org.gephi:*"
+    groups:
+      maven:
+        patterns: ["*"]
