@@ -34,6 +34,16 @@ updates:
       default-days: 7
     ignore:
       - dependency-name: "org.gephi:*"
+      # The NetBeans platform and its packaging plugin move with Gephi, not on their own.
+      - dependency-name: "org.netbeans.api:*"
+      - dependency-name: "org.apache.netbeans.utilities:nbm-maven-plugin"
+        update-types: ["version-update:semver-major"]
+      # Checkstyle 11 and later need Java 21; the plugin still builds on Java 17.
+      - dependency-name: "com.puppycrawl.tools:checkstyle"
+        versions: [">= 11"]
+      # A new JUnit major is a deliberate change.
+      - dependency-name: "org.junit*"
+        update-types: ["version-update:semver-major"]
     groups:
       maven:
         patterns: ["*"]
