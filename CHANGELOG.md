@@ -6,6 +6,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
 ## Unreleased
 
+### Added
+- **The paper, cited.** The README links the paper that sets out the method,
+  *Gephi AI: Conversational Network Analysis Through Large Language Models*
+  (https://doi.org/10.2139/ssrn.7788262), and its Citation section gives the paper for the
+  method and the Zenodo DOI for the software. A new `CITATION.cff` turns on GitHub's "Cite this
+  repository" button with the paper as the preferred citation.
+
 ### Fixed
 - **`gephi_compare_to_random` no longer fails on Python 3.11 when the ties weigh nothing.** A
   graph with no ties, or with weights that add up to 0, now reports modularity 0. Python 3.11

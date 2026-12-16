@@ -290,3 +290,46 @@ def test_pyright_reads_the_project_venv_and_skips_mutation_copies():
     pyright = tomllib.loads(_read("mcp-server/pyproject.toml"))["tool"]["pyright"]
     assert (pyright["venvPath"], pyright["venv"]) == (".", ".venv")
     assert "mutants" in pyright["exclude"]
+
+
+# ── Citation: the paper for the method, the software DOI for the code ──
+
+PAPER_DOI = "10.2139/ssrn.7788262"
+SOFTWARE_CONCEPT_DOI = "10.5281/zenodo.18673386"
+
+
+def _citation():
+    import yaml
+
+    return yaml.safe_load(_read("CITATION.cff"))
+
+
+def test_citation_file_describes_the_software_and_prefers_the_paper():
+    cff = _citation()
+    assert cff["cff-version"] == "1.2.0"
+    assert cff["type"] == "software"
+    assert cff["doi"] == SOFTWARE_CONCEPT_DOI
+    assert cff["license"] == "Apache-2.0"
+    assert cff["repository-code"] == "https://github.com/MattArtzAnthro/gephi-ai"
+    paper = cff["preferred-citation"]
+    assert paper["type"] == "article"
+    assert paper["doi"] == PAPER_DOI
+    assert paper["url"] == f"https://doi.org/{PAPER_DOI}"
+    assert paper["title"] == "Gephi AI: Conversational Network Analysis Through Large Language Models"
+
+
+def test_citation_file_names_the_same_author_for_software_and_paper():
+    cff = _citation()
+    assert cff["authors"] == cff["preferred-citation"]["authors"]
+    assert cff["authors"][0]["orcid"] == "https://orcid.org/0000-0002-3822-1429"
+
+
+def test_readme_cites_the_paper_and_the_software_by_doi():
+    text = _read("README.md")
+    citation = text.split("## Citation", 1)[1].split("\n## ", 1)[0]
+    assert f"https://doi.org/{PAPER_DOI}" in citation
+    assert f"https://doi.org/{SOFTWARE_CONCEPT_DOI}" in citation
+    assert citation.index(PAPER_DOI) < citation.index(SOFTWARE_CONCEPT_DOI), "paper first"
+    intro = text.split("## What you get", 1)[0]
+    assert f"https://doi.org/{PAPER_DOI}" in intro, "the intro links the paper"
+    assert "ssrn.com" not in text, "link the paper by its DOI, not the SSRN address"

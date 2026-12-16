@@ -4,6 +4,8 @@ Control [Gephi](https://gephi.org) by talking to your AI assistant. Build, analy
 
 Built for researchers working across network science and AI.
 
+The method behind it, conversational network analysis, is set out in the paper [*Gephi AI: Conversational Network Analysis Through Large Language Models*](https://doi.org/10.2139/ssrn.7788262).
+
 > **Status: public beta.** APIs may change between minor versions.
 
 ## What you get
@@ -239,7 +241,15 @@ The MCP server is a standard Python package in `mcp-server/`, tested with `pytes
 
 ## Citation
 
+For the method, cite the paper:
+
+> Artz, Matt. 2026. "Gephi AI: Conversational Network Analysis Through Large Language Models." SSRN. https://doi.org/10.2139/ssrn.7788262
+
+For the software, cite the version you used. This DOI resolves to the latest release on Zenodo, and each release there has its own:
+
 > Artz, Matt. 2025. Gephi AI. Software. Zenodo. https://doi.org/10.5281/zenodo.18673386
+
+GitHub's "Cite this repository" button gives both, from [CITATION.cff](CITATION.cff).
 
 If you adapt this project, please credit "gephi-ai (Matt Artz, 2025–2026), https://github.com/MattArtzAnthro/gephi-ai".
 

@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: >-
+  Please cite the paper for the method, and the software DOI for the version
+  of Gephi AI you used.
+type: software
+title: Gephi AI
+abstract: >-
+  Gephi AI gives a language model control of a running Gephi Desktop through
+  the Model Context Protocol, so a researcher and an AI agent can work through
+  a network together, in conversation.
+authors:
+  - family-names: Artz
+    given-names: Matt
+    orcid: https://orcid.org/0000-0002-3822-1429
+    affiliation: Azimuth Labs
+doi: 10.5281/zenodo.18673386
+repository-code: https://github.com/MattArtzAnthro/gephi-ai
+license: Apache-2.0
+keywords:
+  - conversational network analysis
+  - network analysis
+  - Gephi
+  - Model Context Protocol
+  - large language models
+preferred-citation:
+  type: article
+  title: "Gephi AI: Conversational Network Analysis Through Large Language Models"
+  authors:
+    - family-names: Artz
+      given-names: Matt
+      orcid: https://orcid.org/0000-0002-3822-1429
+      affiliation: Azimuth Labs
+  year: 2026
+  publisher:
+    name: SSRN
+  doi: 10.2139/ssrn.7788262
+  url: https://doi.org/10.2139/ssrn.7788262
