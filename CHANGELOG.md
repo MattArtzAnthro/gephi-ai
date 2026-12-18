@@ -4,7 +4,7 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## MCP server 1.26.1 / workflow packages 1.25.1
 
 ### Added
 - **The paper, cited.** The README links the paper that sets out the method,
@@ -33,6 +33,9 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   is one, and it had been refused since the network guard landed.
 - **Releases wait for CI.** `scripts/ci-green.sh` runs CI on the pushed release branch and fails
   unless every job passed; RELEASING.md runs it before the PyPI step.
+- **The network-guard test holds behind a proxy.** The test that the health check's version
+  lookup is caught now clears `HTTPS_PROXY` and its kin first: with a proxy on this machine the
+  request went to 127.0.0.1, which the guard allows, and the test failed.
 - Two Java tests no longer depend on the machine: the preview-font test uses a font every JVM
   has, and the filter-to-workspace test waits for the workspace to be listed.
 
