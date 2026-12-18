@@ -9,6 +9,7 @@ for it. Addresses are from the ranges reserved for documentation, in case the gu
 
 from __future__ import annotations
 
+import os
 import socket
 
 import conftest
@@ -71,13 +72,22 @@ def test_the_guard_puts_the_socket_functions_back():
 
 
 def test_every_test_starts_with_the_version_lookup_switched_off():
-    import os
     assert os.environ.get("GEPHI_SKIP_UPDATE_CHECK") == "1"
+
+
+def _without_proxies(monkeypatch):
+    # httpx sends a request through HTTPS_PROXY and its kin when they are set. A proxy on this
+    # machine (127.0.0.1, as in a sandbox or behind a corporate agent) is a connection the guard
+    # allows, and the name is then looked up by the proxy, not here, so nothing would be caught.
+    for name in list(os.environ):
+        if name.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            monkeypatch.delenv(name)
 
 
 async def test_a_health_check_that_asks_github_for_versions_fails_its_test(monkeypatch):
     # The lookup is fail-silent, so the health check itself still succeeds; the guard is what
     # makes the attempt visible. Nothing stands in for the HTTP client here, on purpose.
+    _without_proxies(monkeypatch)
     monkeypatch.setattr(gephi_mcp.gephi, "request", Recorder())
     monkeypatch.setattr(gephi_mcp, "_freshness_cache", {})
     monkeypatch.delenv("GEPHI_SKIP_UPDATE_CHECK", raising=False)
