@@ -33,9 +33,12 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   is one, and it had been refused since the network guard landed.
 - **Releases wait for CI.** `scripts/ci-green.sh` runs CI on the pushed release branch and fails
   unless every job passed; RELEASING.md runs it before the PyPI step.
-- **The network-guard test holds behind a proxy.** The test that the health check's version
-  lookup is caught now clears `HTTPS_PROXY` and its kin first: with a proxy on this machine the
-  request went to 127.0.0.1, which the guard allows, and the test failed.
+- **The network guard holds behind a proxy.** With `HTTPS_PROXY` pointing at a proxy on this
+  machine, as in a sandbox, a request went to 127.0.0.1, which the guard allows, and the proxy
+  looked the name up, so no test saw it. The guard now takes the proxy variables away while it
+  is on, and a test plants such a proxy to prove it.
+- **The `ci-green.sh` tests run the script's own `--jq` filters** through real jq, so a wrong
+  field name or column order fails them; one test passed even with the script missing.
 - Two Java tests no longer depend on the machine: the preview-font test uses a font every JVM
   has, and the filter-to-workspace test waits for the workspace to be listed.
 

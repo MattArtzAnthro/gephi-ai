@@ -7,6 +7,7 @@ on the pushed release branch and fails unless every job passed. These tests stan
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -18,12 +19,18 @@ REPO = Path(__file__).resolve().parents[2]
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 FAKE_GH = r"""#!/usr/bin/env bash
+# Answers in JSON and applies the script's own --jq filter with real jq, as gh does, so a wrong
+# field name or column order in the script fails here as it would against GitHub.
 echo "$*" >> "$FAKE_LOG"
+filter=""
+prev=""
+for arg in "$@"; do [ "$prev" = "--jq" ] && filter=$arg; prev=$arg; done
 case "$1 $2" in
   "workflow run") exit 0 ;;
-  "run list") case "$*" in *"$FAKE_RUN_SHA"*) echo 42 ;; esac ;;
+  "run list") printf '[{"databaseId": 41, "headSha": "%s"}, {"databaseId": 42, "headSha": "%s"}]' \
+                "$(printf 'e%.0s' {1..40})" "$FAKE_RUN_SHA" | jq -r "$filter" ;;
   "run watch") exit 1 ;;
-  "run view") [ -n "${FAKE_VIEW_FAILS:-}" ] && exit 1; printf '%b' "$FAKE_JOBS" ;;
+  "run view") [ -n "${FAKE_VIEW_FAILS:-}" ] && exit 1; printf '%s' "$FAKE_JOBS" | jq -r "$filter" ;;
 esac
 """
 
@@ -36,6 +43,8 @@ exit 0
 def _gate(tmp_path, jobs, *args, run_sha=SHA, branch_sha=SHA, view_fails=False):
     if os.name == "nt" or shutil.which("bash") is None:
         pytest.skip("the release scripts run on macOS and Linux")
+    if shutil.which("jq") is None:
+        pytest.skip("the stand-in for gh applies the script's --jq filters with jq")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     for name, body in (("gh", FAKE_GH), ("git", FAKE_GIT)):
@@ -43,7 +52,7 @@ def _gate(tmp_path, jobs, *args, run_sha=SHA, branch_sha=SHA, view_fails=False):
         (bin_dir / name).chmod(0o755)
     log = tmp_path / "gh.log"
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-           "FAKE_LOG": str(log), "FAKE_JOBS": "".join(f"{n}\\t{c}\\n" for c, n in jobs),
+           "FAKE_LOG": str(log), "FAKE_JOBS": json.dumps({"jobs": [{"conclusion": c, "name": n} for c, n in jobs]}),
            "FAKE_RUN_SHA": run_sha, "FAKE_BRANCH_SHA": branch_sha,
            "CI_GREEN_POLL_SECONDS": "0", "CI_GREEN_TRIES": "2"}
     if view_fails:
@@ -103,8 +112,12 @@ def test_a_run_with_no_jobs_is_not_a_pass(tmp_path):
 
 
 def test_a_failed_read_of_the_run_is_not_a_pass(tmp_path):
-    run, _ = _gate(tmp_path, GREEN, "b", view_fails=True)
-    assert run.returncode != 0
+    run, log = _gate(tmp_path, GREEN, "b", view_fails=True)
+    # The gate got as far as reading the run, and refused there: any nonzero code would also
+    # come from a script that is missing or broken (127), which proves nothing.
+    assert run.returncode == 1
+    assert "waiting for CI run 42" in run.stdout
+    assert "run view 42" in log
     assert "CI passed" not in run.stdout
 
 

@@ -75,19 +75,22 @@ def test_every_test_starts_with_the_version_lookup_switched_off():
     assert os.environ.get("GEPHI_SKIP_UPDATE_CHECK") == "1"
 
 
-def _without_proxies(monkeypatch):
-    # httpx sends a request through HTTPS_PROXY and its kin when they are set. A proxy on this
-    # machine (127.0.0.1, as in a sandbox or behind a corporate agent) is a connection the guard
-    # allows, and the name is then looked up by the proxy, not here, so nothing would be caught.
-    for name in list(os.environ):
-        if name.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
-            monkeypatch.delenv(name)
+def _a_proxy_on_this_machine(monkeypatch):
+    # A sandbox or a corporate agent puts a proxy on 127.0.0.1. httpx sends a request through it,
+    # a connection the guard allows, and the proxy looks the name up, not this process: the guard
+    # has to take the proxy away or it sees nothing. Nothing listens on the port.
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        proxy = f"http://127.0.0.1:{s.getsockname()[1]}"
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, proxy)
+    return proxy
 
 
 async def test_a_health_check_that_asks_github_for_versions_fails_its_test(monkeypatch):
     # The lookup is fail-silent, so the health check itself still succeeds; the guard is what
     # makes the attempt visible. Nothing stands in for the HTTP client here, on purpose.
-    _without_proxies(monkeypatch)
+    _a_proxy_on_this_machine(monkeypatch)
     monkeypatch.setattr(gephi_mcp.gephi, "request", Recorder())
     monkeypatch.setattr(gephi_mcp, "_freshness_cache", {})
     monkeypatch.delenv("GEPHI_SKIP_UPDATE_CHECK", raising=False)
@@ -107,6 +110,16 @@ async def test_the_health_check_asks_nobody_when_the_lookup_is_off(monkeypatch):
     monkeypatch.setattr(gephi_mcp.httpx, "AsyncClient", no_client)
     out = await gephi_mcp.gephi_health_check()
     assert '"success": true' in out
+
+
+def test_a_request_sent_through_a_proxy_on_this_machine_is_still_refused(monkeypatch):
+    import httpx
+    proxy = _a_proxy_on_this_machine(monkeypatch)
+    with pytest.raises(pytest.fail.Exception, match="lookup of 'raw.githubusercontent.com'"):
+        with conftest.no_network():
+            with pytest.raises(conftest.NetworkInTestsError):
+                httpx.get("https://raw.githubusercontent.com/x", timeout=2)
+    assert os.environ["HTTPS_PROXY"] == proxy  # put back on leaving the block
 
 
 @pytest.mark.network

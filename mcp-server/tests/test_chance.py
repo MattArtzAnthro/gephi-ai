@@ -911,7 +911,11 @@ def test_modularity_of_ties_that_weigh_nothing_is_zero_where_networkx_divides_by
     g.add_nodes_from("abcd")
     g.add_weighted_edges_from(ties)
 
-    assert chance._modularity(g, random.Random(1)) == 0
+    rng, louvain_only = random.Random(1), random.Random(1)
+    assert chance._modularity(g, rng) == 0
+    # Louvain still runs and draws, so every later draw of a run matches networkx 3.7's.
+    chance._louvain(g, louvain_only)
+    assert rng.getstate() == louvain_only.getstate()
 
 
 @pytest.mark.parametrize("directed", [False, True])
