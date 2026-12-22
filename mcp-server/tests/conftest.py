@@ -80,6 +80,9 @@ def _is_this_machine(host) -> bool:
     return host in ("localhost", "::1", "0.0.0.0", "::") or host.startswith("127.")  # noqa: S104
 
 
+_PROXY_VARIABLES = ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
+
+
 @contextlib.contextmanager
 def no_network():
     """Refuse name lookups and connections that leave this machine, and fail on leaving the block
@@ -111,6 +114,12 @@ def no_network():
         _checked(address)
         return real_connect_ex(self, address)
 
+    # A proxy on this machine (a sandbox's, a corporate agent's) is a connection the guard allows,
+    # and the proxy looks the name up, not this process, so a request through it is never seen.
+    # httpx and urllib read these variables, case ignored, when they make a request.
+    proxies = {name: os.environ.pop(name) for name in list(os.environ)
+               if name.lower() in _PROXY_VARIABLES}
+
     socket.getaddrinfo = getaddrinfo
     socket.socket.connect = connect
     socket.socket.connect_ex = connect_ex
@@ -120,6 +129,7 @@ def no_network():
         socket.getaddrinfo = real_getaddrinfo
         socket.socket.connect = real_connect
         socket.socket.connect_ex = real_connect_ex
+        os.environ.update(proxies)
     if attempts:
         pytest.fail("this test reached for the network: " + "; ".join(attempts), pytrace=False)
 

@@ -4,6 +4,16 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+### Tests
+- **The network guard holds behind a proxy.** With `HTTPS_PROXY` pointing at a proxy on this
+  machine, as in a sandbox, a request went to 127.0.0.1, which the guard allows, and the proxy
+  looked the name up, so no test saw it. The guard now takes the proxy variables away while it
+  is on, and a test plants such a proxy to prove it.
+- **The `ci-green.sh` tests run the script's own `--jq` filters** through real jq, so a wrong
+  field name or column order fails them.
+
 ## Java plugin 1.9.1 / MCP server 1.27.0 / workflow packages 1.26.0
 
 ### Added
