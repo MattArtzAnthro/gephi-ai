@@ -6,6 +6,14 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
 ## Unreleased
 
+### Fixed
+- **Ordinary failures no longer reach Gephi's crash reporter as bugs.** Gephi's crash reporter
+  sends every exception that is logged. A port another program holds, a file that cannot be read
+  or written, and a client that closed its connection are now logged as a plain line. The caller
+  still gets the reason, and for a file that is now the file's own error, where Gephi's export
+  wraps it in another. Any other failure is still logged with its stack trace. Contributed by
+  Mathieu Bastian (gephi/gephi-plugins#390).
+
 ### Tests
 - **The network guard holds behind a proxy.** With `HTTPS_PROXY` pointing at a proxy on this
   machine, as in a sandbox, a request went to 127.0.0.1, which the guard allows, and the proxy
