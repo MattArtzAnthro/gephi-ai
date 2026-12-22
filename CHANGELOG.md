@@ -39,6 +39,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   so with very small lengths, or very large strengths, it could return a longer path.
 - **`gephi_edge_sensitivity` gives one answer to a `same_group` claim.** It could depend on the
   order in which Gephi listed the ties.
+- **`gephi_claim_record` verifies only what it checked.** A record that cited no value, or a
+  metric the graph does not have, came back `verified: true`. It now takes at least one value
+  under `values` that matches the live graph. A new `checks.status` separates `mismatch` from
+  `nothing_checked`, and the caption marks `numbers` as given, not re-read.
 - **`gephi_merge_nodes` is described as it works.** Its description said column values were merged;
   only the surviving node's are kept, and a tie it already has is dropped with its weight.
 - **`gephi_compare_to_random` no longer fails on Python 3.11 when the ties weigh nothing.** A

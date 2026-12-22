@@ -95,7 +95,7 @@ async def test_record_rejects_unknown_verdict(graph):
     assert "verdict" in result.content[0].text
 
 
-async def test_record_without_metric_checks_nodes_only(graph):
+async def test_a_record_with_no_cited_value_is_not_verified(graph):
     result = await gephi_mcp.gephi_claim_record(
         claim="Maria and Tom are in different communities",
         classification="connectivity",
@@ -107,9 +107,16 @@ async def test_record_without_metric_checks_nodes_only(graph):
         caveat="No community column computed; grouping came from a label prefix.",
     )
     rec = result.structured_content
-    assert rec["verified"] is True
+    # The nodes exist, but nothing the verdict rests on was compared with the graph.
+    assert rec["verified"] is False
+    assert rec["checks"]["status"] == "nothing_checked"
+    assert rec["checks"]["nodes_missing"] == [] and rec["checks"]["values_matched"] == 0
     assert rec["numbers"] == {"within_fraction": 0.34, "random_baseline": 0.31}
     assert "cannot tell" in rec["caption"]
+    # Unchecked is not the same as contradicted.
+    assert "no cited value was checked against the live graph" in rec["caption"]
+    assert "did not match" not in rec["caption"] + result.content[0].text
+    assert "Given, not re-read: within_fraction = 0.34, random_baseline = 0.31" in rec["caption"]
 
 
 async def test_record_exports_bundle(graph, tmp_path):
@@ -138,3 +145,37 @@ async def test_claim_record_annotation_admits_the_file_write():
     from gephi_mcp import _annotations_for
     ann = _annotations_for("gephi_claim_record")
     assert ann.read_only_hint is False and ann.destructive_hint is False
+
+
+@pytest.mark.parametrize("receipts", [
+    {},
+    {"numbers": {"holds_in": 5}},
+    {"nodes": ["maria"]},
+    {"metric": "Betweenness Centrality", "nodes": ["maria"]},
+    {"metric": "Nonsense", "nodes": ["maria"]},
+])
+async def test_a_claim_that_cites_no_value_is_never_verified(graph, receipts):
+    result = await gephi_mcp.gephi_claim_record(
+        claim="Maria leads", classification="centrality", verdict="confirmed", **receipts)
+    rec = result.structured_content
+    assert rec["verified"] is False and rec["checks"]["status"] == "nothing_checked"
+    assert "None" not in rec["caption"]
+
+
+async def test_no_value_cited_for_a_metric_the_graph_lacks_is_not_a_match(graph):
+    result = await gephi_mcp.gephi_claim_record(
+        claim="Maria leads", classification="centrality", verdict="confirmed",
+        metric="Nonsense", nodes=["maria"], values={"maria": None})
+    rec = result.structured_content
+    assert rec["verified"] is False and rec["checks"]["status"] == "mismatch"
+
+
+async def test_one_matching_value_verifies_and_the_other_figures_are_marked_as_given(graph):
+    result = await gephi_mcp.gephi_claim_record(
+        claim="Maria leads", classification="centrality", verdict="confirmed",
+        metric="Betweenness Centrality", nodes=["maria", "tom"], values={"maria": 0.41},
+        numbers={"holds_in": 5})
+    rec = result.structured_content
+    assert rec["verified"] is True and rec["checks"]["status"] == "matched"
+    assert rec["checks"]["values_matched"] == 1
+    assert "Given, not re-read: holds_in = 5" in rec["caption"]

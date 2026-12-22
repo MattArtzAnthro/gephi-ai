@@ -91,10 +91,14 @@ Call `gephi_claim_record` with the verbatim claim, classification, verdict,
 metric or node column, every supporting node ID, the values read for those nodes,
 other numeric evidence (including `holds_in` and `out_of` from an edge-sensitivity
 check), the caveat (naming any edge definition the claim breaks under), and an export path when requested. The tool
-re-reads the live graph and checks the receipts.
+re-reads the live graph and checks the values; other numeric evidence is kept as
+given and never re-read. A grouping or connectivity claim has values too: cite each
+node's `Modularity Class` or `Component ID` as the metric.
 
-If the result says `verified: false`, remeasure and call it again. Do not present
-unverified numbers as checked.
+If the result says `verified: false`, read `checks.status`. On `mismatch`,
+remeasure and call it again. On `nothing_checked`, cite the node values the verdict
+rests on; if it rests only on whole-graph figures, return the record as it is. Do
+not present unverified numbers as checked.
 
 Return the structured record, its caption, and one clear sentence stating the
 verdict, metric, evidence, and caveat. Keep working notes out of the handoff.

@@ -119,8 +119,12 @@ within-group edge share, a component change, the `holds_in` and `out_of` counts
 from an edge-sensitivity check), and the caveat (naming any edge definition the
 claim breaks under). Pass `export` when
 the person asked for a file. The tool re-reads those nodes from the graph and
-checks your numbers against the live values; if it reports `verified: false`,
-re-measure and call it again rather than returning an unverified record.
+checks your `values` against the live ones; `numbers` are kept as given and never
+re-read. A grouping or connectivity claim has values too: cite each node's
+`Modularity Class` or `Component ID` as the metric. If it reports
+`verified: false`, read `checks.status`. On `mismatch`, re-measure and call it
+again. On `nothing_checked`, cite the node values the verdict rests on; if it
+rests on none, only on whole-graph figures, return the record as it is.
 
 Return the record it gives back (the structured object, with its `caption`)
 plus one plain sentence a human can read. Nothing else; the main conversation

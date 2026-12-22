@@ -126,7 +126,9 @@ claim that breaks when the uncertain ties go rests on those ties, so name them.
 One that breaks only in an "only type T" row means the pattern is not visible
 within that one relation, which is a narrower question. Give the counts to
 `gephi_claim_record` under `numbers` (`holds_in`, `out_of`) and the breaking
-definitions in its caveat. A claim that holds on the full graph but breaks in
+definitions in its caveat. `numbers` are not re-read, so also cite under `values`
+the measured value of each node the claim names; without one the record is not
+verified. A claim that holds on the full graph but breaks in
 most definitions is weaker than "confirmed" alone suggests: say so.
 
 ## "Only through C" at the group level

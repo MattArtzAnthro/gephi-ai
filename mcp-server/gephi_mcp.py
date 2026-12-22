@@ -5538,11 +5538,16 @@ async def gephi_claim_record(claim: str, classification: str, verdict: str,
 
     classification: comparison | connectivity | centrality | robustness | grouping.
     verdict: confirmed | refuted | cant_tell. The tool never changes the verdict;
-    `verified` reports only whether the receipts matched the graph. A cited node
-    that does not exist, or a cited value that differs from the live value, makes
-    `verified` false and is listed under `checks`.
-    values: {node_id: cited value of `metric`}. numbers: other cited figures
-    (a within-group edge share, a component count) kept as given.
+    `verified` reports only whether the receipts matched the graph: true when at
+    least one value was cited under `values`, every one equals the live value, and
+    every cited node exists. `checks.status` tells the two ways it can be false
+    apart: "mismatch" (a cited node is missing or a cited value differs; measure
+    again) and "nothing_checked" (no value was cited, so nothing was compared).
+    values: {node_id: cited value of `metric`}; list each node under `nodes` too.
+    A grouping or connectivity claim has values as well: cite each node's
+    "Modularity Class" or "Component ID". numbers: other cited figures (a
+    within-group edge share, a component count), kept as given and never re-read;
+    the caption says so.
     export: optional path; writes the record as JSON for a methods appendix.
     Writes nothing to the graph; the only side effect is that file, when asked.
     """
@@ -5573,20 +5578,24 @@ async def gephi_claim_record(claim: str, classification: str, verdict: str,
         if nid in values:
             cited = values[nid]
             entry["cited"] = cited
-            if not _close(cited, live):
+            # A metric the node does not carry matches nothing, not even a cited null.
+            if live is None or not _close(cited, live):
                 mismatches.append({"id": nid, "cited": cited, "live": live})
         evidence.append(entry)
     for nid in values:
         if nid not in nodes:
             missing.append(nid)
-    verified = not missing and not mismatches
+    matched = sum("cited" in entry for entry in evidence) - len(mismatches)
+    status = "mismatch" if missing or mismatches else "matched" if matched else "nothing_checked"
+    verified = status == "matched"
     record: dict[str, Any] = {
         "claim": claim, "classification": classification, "metric": metric,
         "verdict": verdict, "verified": verified,
         "evidence": {"nodes": evidence},
         "numbers": numbers or {},
         "caveat": caveat,
-        "checks": {"nodes_checked": len(nodes) - len([m for m in missing if m in nodes]),
+        "checks": {"status": status, "values_matched": matched,
+                   "nodes_checked": len(nodes) - len([m for m in missing if m in nodes]),
                    "nodes_missing": missing, "value_mismatches": mismatches},
     }
     record["caption"] = _claim_caption(record)
@@ -5595,7 +5604,10 @@ async def gephi_claim_record(claim: str, classification: str, verdict: str,
             json.dump(record, fh, indent=2)
         record["export"] = export
     text = record["caption"]
-    if not verified:
+    if status == "nothing_checked":
+        text += (" To verify the record, cite under `values` what the nodes hold for `metric`; "
+                 "a claim that rests only on `numbers` cannot be verified this way.")
+    elif not verified:
         text += (" Receipts did not match the graph:"
                  + (f" missing nodes {missing};" if missing else "")
                  + (f" value mismatches {mismatches};" if mismatches else ""))
@@ -5613,11 +5625,15 @@ def _claim_caption(rec: dict[str, Any]) -> str:
     """One sentence a person can paste: claim, verdict, the numbers, the caveat."""
     parts = [f"Claim: {rec['claim'].rstrip('.')}", f"Verdict: {_VERDICTS[rec['verdict']]}"]
     if rec["metric"] and rec["evidence"]["nodes"]:
-        vals = ", ".join(f"{n['label']} = {n.get('value')}" for n in rec["evidence"]["nodes"])
+        vals = ", ".join(f"{n['label']} = {n['value']}" if n["value"] is not None
+                         else f"{n['label']} has no value" for n in rec["evidence"]["nodes"])
         parts.append(f"{rec['metric']}: {vals}")
     if rec["numbers"]:
-        parts.append(", ".join(f"{k} = {v}" for k, v in rec["numbers"].items()))
-    if not rec["verified"]:
+        parts.append("Given, not re-read: "
+                     + ", ".join(f"{k} = {v}" for k, v in rec["numbers"].items()))
+    if rec["checks"]["status"] == "nothing_checked":
+        parts.append("no cited value was checked against the live graph")
+    elif not rec["verified"]:
         parts.append("receipts did not match the live graph")
     if rec["caveat"]:
         parts.append(f"Caveat: {rec['caveat'].rstrip('.')}")
