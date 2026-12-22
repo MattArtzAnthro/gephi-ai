@@ -48,10 +48,11 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java-version }}
           cache: maven
-      - name: Run tests and the coverage floor
-        # JaCoCo's check runs in the test phase and fails below the floors set in pom.xml.
+      - name: Test, package and analyse the plugin
+        # verify runs the tests and JaCoCo's coverage floor, builds the .nbm, then runs SpotBugs.
+        # The skipped step copies the plugin into a Gephi on this machine.
         working-directory: gephi-ai-plugin
-        run: mvn -B test
+        run: mvn -B -Dmaven.antrun.skip=true verify
 
   mcp-server:
     name: MCP server (pytest, ruff, mypy, Python ${{ matrix.python-version }})

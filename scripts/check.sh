@@ -41,5 +41,5 @@ if command -v actionlint >/dev/null; then actionlint; else echo "check.sh: actio
 # (CI runs it on every push regardless).
 if git diff --cached --name-only | grep -q '^gephi-ai-plugin/'; then
   (cd gephi-ai-plugin && JAVA_HOME=$(/usr/libexec/java_home -v 21) \
-     mvn -B -q -o -Dmaven.antrun.skip=true test)
+     mvn -B -q -o -Dmaven.antrun.skip=true verify)
 fi

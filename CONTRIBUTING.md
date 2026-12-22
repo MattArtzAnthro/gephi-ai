@@ -16,8 +16,9 @@ commit carries a test that fails without it.
 Set up and build as the README's [Development](README.md#development) section describes. Before
 you open the pull request, run what CI runs:
 
-- in `gephi-ai-plugin/`: `mvn test`, which runs Gephi core's checkstyle, `SourceRulesTest` and
-  the coverage floor (`mvn package` goes further and copies the plugin into your own Gephi);
+- in `gephi-ai-plugin/`: `mvn -Dmaven.antrun.skip=true verify`, on Java 17 or 21, which runs Gephi
+  core's checkstyle, the tests and the coverage floor, builds the `.nbm` and runs SpotBugs (without
+  the `-D` flag it also copies the plugin into your own Gephi);
 - in `mcp-server/`: `ruff check .`, `mypy ./*.py gephi_mcp_viewer`,
   `bandit -q -c pyproject.toml -r .` and `python -m pytest -q --cov`;
 - at the top level: `shellcheck install.sh scripts/*.sh plugins/claude-code/scripts/*.sh` and

@@ -89,8 +89,9 @@ commands, agents). `RELEASING.md` is the release procedure and
 `scripts/check-drift.sh` reports which channel is behind.
 
 Before a pull request, run what CI runs:
-- `mvn test` in `gephi-ai-plugin/`, which runs Gephi core's checkstyle, `SourceRulesTest` and the
-  JaCoCo coverage floor (`mvn package` also copies the plugin into your own Gephi);
+- `mvn -Dmaven.antrun.skip=true verify` in `gephi-ai-plugin/`, on Java 17 or 21, which runs Gephi
+  core's checkstyle, the tests and the JaCoCo coverage floor, builds the `.nbm` and runs SpotBugs
+  (without the `-D` flag it also copies the plugin into your own Gephi);
 - `ruff check .`, `mypy ./*.py gephi_mcp_viewer`, `bandit -q -c pyproject.toml -r .` and
   `python -m pytest -q --cov` (coverage floor in `pyproject.toml`) in `mcp-server/`;
 - `shellcheck install.sh scripts/*.sh plugins/claude-code/scripts/*.sh` and

@@ -14,6 +14,13 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - **The `ci-green.sh` tests run the script's own `--jq` filters** through real jq, so a wrong
   field name or column order fails them.
 
+### Changed
+- **The Java plugin's build and libraries are current.** Gson 2.15.0, which ships in the plugin,
+  and the build and test tools. The NetBeans version stays with Gephi's, and Dependabot no longer
+  proposes it. `GephiControlService` holds private locks, which the newer SpotBugs asks for.
+- **CI builds the plugin it tests.** It ran `mvn test`, which stops before the `.nbm` is packaged
+  and before SpotBugs. CI and `scripts/check.sh` now run `mvn verify`.
+
 ## Java plugin 1.9.1 / MCP server 1.27.0 / workflow packages 1.26.0
 
 ### Added

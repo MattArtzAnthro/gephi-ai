@@ -267,6 +267,19 @@ def test_ci_tests_the_locked_versions_and_a_weekly_job_tries_the_newest():
     for ecosystem in ("github-actions", "uv", "maven"):
         assert f"package-ecosystem: {ecosystem}" in dependabot, ecosystem
     assert 'dependency-name: "org.gephi:*"' in dependabot
+    # Every NetBeans group: the api and modules artifacts share one version property, so an update
+    # to either moves both, to a platform newer than Gephi's own.
+    assert 'dependency-name: "org.netbeans.*"' in dependabot
+
+
+def test_ci_and_the_local_gate_package_and_analyse_the_java_plugin():
+    # `mvn test` stops before the jar, the .nbm and SpotBugs, so a build that cannot be packaged
+    # passes it.
+    for name in (".github/workflows/ci.yml", "scripts/check.sh"):
+        runs = [line for line in _read(name).splitlines() if re.search(r"\bmvn -B\b", line)]
+        assert runs, f"{name} no longer builds the plugin"
+        for line in runs:
+            assert re.search(r"\bverify\b", line), f"{name}: {line.strip()}"
 
 
 def test_the_release_waits_for_ci_before_anything_is_published():
