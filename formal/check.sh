@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
-# Builds the Lean model and checks every theorem rests only on Lean's three standard axioms.
-# Exit 1 on any failure. The TLA+ models have their own runner: tla/check.sh.
-# Needs Lean 4.36.0 (LEAN_LAKE, or a release unpacked into ~/.local/lean). .lake/ is deleted on exit.
+# Runs every prover: builds the Lean model and checks every theorem rests only on Lean's three
+# standard axioms, then runs the TLA+ models (tla/check.sh). When all of them pass it writes
+# stamp.json, which scripts/check.sh and CI compare with the files. Nothing else writes the stamp.
+# It is written from a snapshot taken first, and refused when a file changed during the run.
+# Exit 1 on any failure. .lake/ is deleted on exit.
+# Needs Lean 4.36.0 (LEAN_LAKE, or a release unpacked into ~/.local/lean) and what tla/check.sh needs.
 set -euo pipefail
 cd "$(dirname "$0")"
-trap 'rm -rf .lake' EXIT
+finished=0
+snap=$(mktemp "${TMPDIR:-/tmp}/formal-snapshot.XXXXXX")
+cleanup() {
+  rm -rf "$snap" .lake
+  # bash 3.2 can exit 0 when an error stops a set -u script after a trap is set.
+  [[ $finished == 1 ]] || exit 1
+}
+trap cleanup EXIT
+python3 -B stamp.py --snapshot "$snap"
 
 lake_bin=${LEAN_LAKE:-}
 if [[ -z "$lake_bin" ]]; then
@@ -44,4 +55,8 @@ if [[ -n "$bad" ]] || [[ $(echo "$axioms" | grep -c "axioms\|does not depend") -
   exit 1
 fi
 echo "   $(echo "$theorems" | wc -l | tr -d ' ') theorems, standard axioms only"
+echo "== tla"
+bash tla/check.sh || { echo "formal: FAILED at tla/check.sh" >&2; exit 1; }
+python3 -B stamp.py --write --snapshot "$snap"
+finished=1
 echo "formal: ok"

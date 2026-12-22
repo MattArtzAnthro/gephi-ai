@@ -253,7 +253,8 @@ edge is judged per node, against how that node's own weight is split across
 its neighbours, not against one global number. A specialized, low-degree
 node's one real connection survives even at low weight; a hub's
 proportionally thin edges are pruned even when their weight would pass a flat
-cutoff. Build with `min_edge_weight=0` so the filter sees the true weight
+cutoff. All the ties between two nodes, both ways round and of every type,
+count as one contact and are kept or removed together. Build with `min_edge_weight=0` so the filter sees the true weight
 distribution, and recompute modularity and betweenness afterwards if the
 analysis depends on them. The backbone deletes edges with an undo snapshot;
 `gephi_undo` restores them (one level).

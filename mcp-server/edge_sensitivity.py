@@ -88,6 +88,12 @@ def _above(x: float, y: float) -> bool:
     return x > y and not _same(x, y)
 
 
+def _heavier(x: float, y: float) -> bool:
+    """A larger weight by more than rounding. Tighter than _above and relative only: a weight is
+    a short sum, and real weights can be as close as 2000000000 and 2000000001, or tiny."""
+    return x > y and not math.isclose(x, y, rel_tol=1e-12)
+
+
 # ── Claim ────────────────────────────────────────────────────────────────────
 
 def _resolver(nodes: list[dict[str, Any]], edges: list[Edge]) -> Callable[[Any], str]:
@@ -204,15 +210,15 @@ def _weight_cuts(pair_weights: list[float], given: list[float] | None,
     if given:
         return sorted({float(c) for c in given})
     weights = sorted(pair_weights)
-    if weights[0] == weights[-1]:
+    if not _heavier(weights[-1], weights[0]):
         notes.append(f"every tie has weight {_num(weights[0])}, so no weight cut applies")
         return []
     # Drop the ties at the lowest weight, then the ties below the median. The first always drops
     # something when weights vary, even when most ties sit at the minimum and the median is the
     # minimum too (a heavy-tailed or repeated-tie network).
-    above_min = min(w for w in weights if w > weights[0])
+    above_min = min(w for w in weights if _heavier(w, weights[0]))
     median = weights[len(weights) // 2]
-    return [above_min] + ([median] if median > above_min else [])
+    return [above_min] + ([median] if _heavier(median, above_min) else [])
 
 
 def _uncertain_rule(edges: list[Edge], rule: dict[str, Any]
@@ -267,7 +273,7 @@ def _definitions(edges: list[Edge], *, directed: bool, drop_weight_below: list[f
     pair_weights = _pair_weights(edges, directed)
 
     def by_weight(cut: float) -> None:
-        keep = frozenset(i for i, w in enumerate(pair_weights) if w >= cut)
+        keep = frozenset(i for i, w in enumerate(pair_weights) if not _heavier(cut, w))
         defs.append((f"weight >= {_num(cut)}", "weight", keep, {}))
 
     # Cuts the person named come first. Automatic cuts come last, so when one keeps the same
@@ -373,6 +379,20 @@ class _Graphs:
         return plain
 
 
+def _in_order(g: nx.Graph) -> nx.Graph:
+    """The same undirected graph with its ties added in sorted order.
+
+    Louvain breaks its draws by the order it meets nodes and ties, so without this the verdict
+    could follow the order Gephi listed them in. Sums of the same weights in another order can
+    differ in the last digit, which would do the same.
+    """
+    ordered = nx.Graph()
+    ordered.add_nodes_from(sorted(g))
+    ordered.add_weighted_edges_from(sorted(
+        (min(u, v), max(u, v), float(f"{w:.12g}")) for u, v, w in g.edges(data="weight")))
+    return ordered
+
+
 def _collapse(multi: nx.MultiGraph, simple: nx.Graph) -> nx.Graph:
     """One edge per pair, weights added: parallel ties, and on an undirected target both
     directions of a two-way tie, count once with their combined weight."""
@@ -442,10 +462,11 @@ def _measure(claim: dict[str, Any], graphs: _Graphs, groups: dict[str, Any]) -> 
         return {"holds": node in set(nx.articulation_points(undirected)),
                 "degree": graphs.multi.degree(node)}
     seeds = claim["seeds"]
+    ordered = _in_order(undirected)
     together = 0
     for seed in range(seeds):
-        # networkx's louvain_communities(undirected, weight="weight", seed=seed), found faster.
-        found = chance._louvain(undirected, random.Random(seed))
+        # networkx's louvain_communities(ordered, weight="weight", seed=seed), found faster.
+        found = chance._louvain(ordered, random.Random(seed))
         # Louvain places every node in exactly one group.
         together += claim["b"] in next(g for g in found if claim["a"] in g)
     return {"holds": together * 2 > seeds, "together_in": f"{together} of {seeds} seeds",

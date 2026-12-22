@@ -11,7 +11,12 @@ import GephiModel
 #print axioms GephiModel.legendFrom_nodup
 #print axioms GephiModel.legend_one_per_channel
 #print axioms GephiModel.new_graph_is_empty
+#print axioms GephiModel.trim_keeps
+#print axioms GephiModel.trim_count
+#print axioms GephiModel.trim_length
+#print axioms GephiModel.trim_append_last
 #print axioms GephiModel.earlier_bounded
+#print axioms GephiModel.shared_record_kept
 #print axioms GephiModel.new_graph_keeps_record
 #print axioms GephiModel.put_mem_key
 #print axioms GephiModel.legendFrom_keys

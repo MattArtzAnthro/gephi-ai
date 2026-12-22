@@ -659,6 +659,11 @@ def build_cooccurrence_graph(
     }
 
 
+def _ends(edge: dict) -> frozenset[str]:
+    """The nodes an edge joins, whichever way it points; one node for a self-loop."""
+    return frozenset((edge["source"], edge["target"]))
+
+
 def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
     """Prune a weighted graph to its statistically significant backbone.
 
@@ -674,18 +679,23 @@ def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
     node's own edges are compared only to each other, so significance is
     local, not a single global bar every edge must clear.
 
-    For a node i with degree k and strength s (sum of incident weights), an
-    edge of weight w gets a p-value under the null hypothesis that weight is
-    distributed randomly among i's edges:
+    Several edges between one pair of nodes (a two-way tie, or edges of two
+    types) are one contact: they are judged together on their combined weight,
+    and kept or removed together. Direction is ignored. A self-loop makes a
+    node one of its own contacts, with its weight counted once.
+
+    For a node i with k contacts and strength s (sum of incident weights), a
+    contact of combined weight w gets a p-value under the null hypothesis that
+    weight is distributed randomly among i's contacts:
 
         p_ij = w_ij / s_i
         alpha_ij = (1 - p_ij) ** (k_i - 1)
 
-    An edge survives if alpha_ij <= `alpha` from *either* endpoint's
-    perspective (it only needs to be significant to one of the two nodes it
-    connects). Nodes with degree 1 have no distribution to test against —
-    their only edge is always kept, matching the standard convention that
-    the filter should not disconnect a node entirely.
+    A contact's edges survive if alpha_ij <= `alpha` from *either* endpoint's
+    perspective (they only need to be significant to one of the two nodes they
+    connect). A node with one contact has no distribution to test against:
+    that contact is always kept, matching the standard convention that the
+    filter should not disconnect such a node.
 
     edges: list of {"source", "target", "weight"} dicts (same shape
     build_cooccurrence_graph returns). alpha: significance threshold — lower
@@ -697,28 +707,28 @@ def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
     Returns {"edges": [...] (surviving edges, same shape as input),
     "stats": {"edges_kept", "edges_removed", "alpha"}}.
     """
-    strength: Counter[str] = Counter()
-    degree: dict[str, int] = Counter()
+    pair_weight: Counter[frozenset[str]] = Counter()
     for e in edges:
-        w = e["weight"]
-        strength[e["source"]] += w
-        strength[e["target"]] += w
-        degree[e["source"]] += 1
-        degree[e["target"]] += 1
+        pair_weight[_ends(e)] += e["weight"]
+    strength: Counter[str] = Counter()
+    contacts: Counter[str] = Counter()
+    for pair, w in pair_weight.items():
+        for node in pair:
+            strength[node] += w
+            contacts[node] += 1
 
     def _alpha(node: str, weight: float) -> float:
-        k = degree[node]
-        if k <= 1:
-            return 0.0  # only edge this node has; always significant
+        k = contacts[node]
+        if k == 1:
+            return 0.0  # the only contact this node has; always significant
         if not strength[node]:
             return 1.0  # every tie on this node weighs nothing, so none stands out
         p = weight / strength[node]
         return (1 - p) ** (k - 1)
 
-    kept = [
-        e for e in edges
-        if min(_alpha(e["source"], e["weight"]), _alpha(e["target"], e["weight"])) <= alpha
-    ]
+    significant = {pair for pair, w in pair_weight.items()
+                   if min(_alpha(node, w) for node in pair) <= alpha}
+    kept = [e for e in edges if _ends(e) in significant]
 
     return {
         "edges": kept,

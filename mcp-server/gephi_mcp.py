@@ -2043,7 +2043,9 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
     next to another hub it shares no neighbours with. Similar-role nodes can also
     be directly connected (in networks where hubs link to hubs, often), so present
     it as "similar role", never as "unconnected". It ignores edge weights (it counts
-    ties); the spectral basis uses them.
+    ties). The spectral basis uses them: a heavier tie draws its ends closer, a tie
+    of weight 0 draws nothing, and a negative weight is refused. Where a larger
+    weight means farther apart, this layout reads it backwards.
 
     basis: "spectral" (default) or "role". projection: "auto" (best available),
     "umap", "tsne", or the base projection ("spectral" or "pca"; either name gives
@@ -2059,7 +2061,7 @@ async def gephi_similarity_layout(projection: Literal["auto", "spectral", "pca",
     if not exported.get("success"):
         return fmt(exported)
     try:
-        graph = parse_gexf(exported["content"])
+        graph = parse_gexf(exported["content"], max_nodes=10**9)
         embedding_notes: list[str] = []
         positions, method = compute_similarity_positions(
             graph, dims=dimensions, projection=projection, basis=basis, notes=embedding_notes)
@@ -3205,9 +3207,13 @@ async def gephi_merge_nodes(ids: list[str], into: str | None = None) -> str:
     """Merge several nodes into one, reassigning their edges. Destructive.
 
     Combines the given node ids into a single node (their edges are reattached
-    to it; per-column values are merged with Gephi's default strategies), then
-    deletes the others. `into` picks which id survives as the merged node
-    (default: the first in `ids`). Pair with gephi_detect_duplicates: detect the
+    to it), then deletes the others. `into` picks which id survives as the merged
+    node (default: the first in `ids`). Only the survivor's own label and column
+    values are kept: copy anything you need from the others first. A tie the
+    survivor already has to the same node (same type and direction) is dropped with
+    its weight, not added to it; `edges_dropped` counts them, and which weight stays
+    can depend on the order of `ids`. A tie between two merged nodes becomes a tie
+    from the survivor to itself. Pair with gephi_detect_duplicates: detect the
     groups, then merge each group. An undo snapshot is taken automatically first,
     so gephi_undo reverses a bad merge — but only the most recent one (one-level
     undo), so verify each merge before doing the next.
@@ -4397,6 +4403,29 @@ async def gephi_text_to_network(text: str | list[str], window_size: int = 4,
         out["undo_available"] = undo
     return fmt(out)
 
+def _pairs_to_remove(edges: list[dict[str, Any]],
+                     kept: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The removals that take every tie between the pairs the backbone dropped.
+
+    Gephi is asked by the two ends and takes the first tie it finds, so a pair is named once per
+    tie. An undirected tie is found from either end: beside a directed one it may be taken by the
+    request meant for that, so such a pair is named both ways round for each of its ties. All the
+    ties of a pair go, so it does not matter which request takes which."""
+    survives = {frozenset((e["source"], e["target"])) for e in kept}
+    dropped: dict[frozenset[str], list[dict[str, Any]]] = {}
+    for e in edges:
+        ends = frozenset((e["source"], e["target"]))
+        if ends not in survives:
+            dropped.setdefault(ends, []).append(e)
+    out = []
+    for ties in dropped.values():
+        named = [{"source": e["source"], "target": e["target"]} for e in ties]
+        if len({bool(e.get("directed")) for e in ties}) > 1:
+            named += [{"source": p["target"], "target": p["source"]} for p in named]
+        out += named
+    return out
+
+
 @_tool(name="gephi_extract_backbone")
 async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) -> str:
     """Prune the current graph to its statistically significant backbone.
@@ -4426,8 +4455,10 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
     will fetch/prune in one call; raise it deliberately rather than by default.
     A graph with more edges than max_edges is refused, not pruned in part: each
     tie is judged against the whole weight on its two nodes. Weights must be
-    zero or more; a negative weight is refused. Direction is ignored: a node's
-    total counts its ties in both directions (the undirected filter).
+    zero or more; a negative weight is refused. Direction is ignored (the
+    undirected filter): all the ties between two nodes, both ways round and of
+    every type, are one contact, judged on their combined weight and kept or
+    removed together.
     The edges go in one request; a plugin without the bulk endpoint takes one
     request per edge, which is slow on a large graph.
     """
@@ -4455,15 +4486,13 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
                                  "removed."})
 
     backbone = text_network.extract_backbone(edges, alpha=alpha)
-    kept_pairs = {(e["source"], e["target"]) for e in backbone["edges"]}
-    to_remove = [e for e in edges if (e["source"], e["target"]) not in kept_pairs]
+    pairs = _pairs_to_remove(edges, backbone["edges"])
 
     # Snapshot after the (read-only) fetch + computation, right before pruning —
     # so a call that errors out or removes nothing doesn't roll away a useful
     # undo point.
     undo = await _auto_snapshot("extract_backbone")
 
-    pairs = [{"source": e["source"], "target": e["target"]} for e in to_remove]
     removed = 0
     bulk: dict[str, Any] = {"success": True, "removed": 0}
     if pairs:

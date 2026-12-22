@@ -41,8 +41,25 @@ from typing import Any
 import numpy as np
 
 
-def _adjacency(graph: dict) -> tuple[list[str], Any]:
-    """Node ids in sorted order and the symmetric weighted adjacency matrix over them.
+def _closeness(edge: dict) -> float:
+    """How strongly a tie draws its ends together: its weight, 1 when it has none.
+
+    parse_gexf keeps the weight under "size". The embedding takes square roots of sums of
+    weights, so a negative or infinite one has no place in it.
+    """
+    weight = edge.get("weight", edge.get("size"))
+    value = 1.0 if weight is None else float(weight)
+    if not 0 <= value < np.inf:
+        raise ValueError(
+            f"the spectral basis needs weights of zero or more, and the tie from "
+            f"{edge['source']!r} to {edge['target']!r} weighs {value:g}; basis=\"role\" ignores weights")
+    return value
+
+
+def _adjacency(graph: dict, weighted: bool = True) -> tuple[list[str], Any]:
+    """Node ids in sorted order and the symmetric adjacency matrix over them.
+
+    Weighted, a tie counts by its weight, and one of weight 0 is no tie. Otherwise each counts 1.
 
     Everything downstream works in this order, with parallel edges summed in a fixed order,
     so the order nodes and edges arrive in cannot reach the result.
@@ -60,9 +77,12 @@ def _adjacency(graph: dict) -> tuple[list[str], Any]:
         s, t = idx.get(e["source"]), idx.get(e["target"])
         if s is None or t is None or s == t:
             continue
+        value = _closeness(e) if weighted else 1.0
+        if value == 0:
+            continue
         lo.append(min(s, t))
         hi.append(max(s, t))
-        vals.append(float(e.get("weight", 1.0) or 1.0))
+        vals.append(value)
     order = np.lexsort((vals, hi, lo))
     upper = sp.csr_matrix(
         (np.asarray(vals, dtype=float)[order],
@@ -431,6 +451,25 @@ def _spectral_layout(ids: list[str], A, dims: int, projection: str,
     return xy, method
 
 
+# Two-step connections worked out at once for the role features (about 12 bytes each). A hub of
+# 50,000 ties has 2.5 billion, so they are taken a block of nodes at a time.
+TWO_STEP_BUDGET = 2_000_000
+
+
+def _triangles_and_reach(B, deg: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per node: the triangles it is in, and how many nodes are within two steps of it."""
+    tri, reach = np.zeros(len(deg)), np.zeros(len(deg))
+    # A node's two-step connections are its neighbours' ties, so this bounds each block's size.
+    blocks = np.cumsum(B @ deg) // TWO_STEP_BUDGET
+    starts = np.flatnonzero(np.diff(blocks, prepend=-1.0))
+    for a, b in zip(starts, [*starts[1:], len(deg)]):
+        rows = B[a:b]
+        two = rows @ B
+        tri[a:b] = np.asarray(two.multiply(rows).sum(axis=1)).ravel() / 2.0
+        reach[a:b] = np.diff((two + rows).tocsr().indptr)
+    return tri, reach - (deg > 0)  # two steps lead back to the node itself
+
+
 def _role_feature_table(A) -> np.ndarray:
     """Twelve raw role features per node, on the unweighted graph (edge weights are ignored).
 
@@ -449,14 +488,9 @@ def _role_feature_table(A) -> np.ndarray:
     nbr_max = np.zeros(len(deg))
     linked = np.flatnonzero(deg > 0)
     nbr_max[linked] = np.maximum.reduceat(logdeg[B.indices], B.indptr[linked])
-    B2 = B @ B
-    tri = np.asarray(B2.multiply(B).sum(axis=1)).ravel() / 2.0
+    tri, two_hop = _triangles_and_reach(B, deg)
     pairs = deg * (deg - 1) / 2.0
     clustering = np.divide(tri, pairs, out=np.zeros_like(tri), where=pairs > 0)
-    reach = (B2 + B).tocsr()
-    reach.setdiag(0)
-    reach.eliminate_zeros()
-    two_hop = np.diff(reach.indptr).astype(float)
     local = np.column_stack([logdeg, nbr_mean, nbr_max, clustering, np.log1p(tri), np.log1p(two_hop)])
     recursive = sp.diags(1.0 / safe) @ (B @ local)
     return np.hstack([local, recursive])
@@ -530,12 +564,13 @@ def compute_similarity_positions(
     """
     if basis not in BASES:
         raise ValueError(f"basis must be one of {', '.join(BASES)}, not {basis!r}")
-    ids, A = _adjacency(graph)
+    ids, A = _adjacency(graph, weighted=basis == "spectral")
     n = len(ids)
     if n < 5:
         raise ValueError("similarity layout needs at least 5 nodes")
     if A.nnz == 0:
-        raise ValueError("similarity layout needs edges (the graph has none)")
+        raise ValueError("similarity layout needs edges (the graph has none"
+                         + (" that weigh more than 0)" if graph["edges"] else ")"))
     if basis == "role":
         xy, method = _project(_role_features(A), projection, "pca")
     else:

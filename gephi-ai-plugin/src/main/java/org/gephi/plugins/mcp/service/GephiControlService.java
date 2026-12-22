@@ -6932,7 +6932,9 @@ public class GephiControlService {
      * {@code weighting}: "none" counts steps, "distance" reads an edge's weight as its length,
      * "strength" reads a heavier edge as a closer tie (length 1 / weight). Directed edges are
      * followed only forwards when {@code followDirection} is set. Also counts how many
-     * different paths share the shortest length.
+     * different paths share the shortest length: different chains of nodes, so two ties between
+     * the same nodes are one path, over the shorter of them. Lengths are the same when they
+     * differ by no more than rounding, which is relative to their size.
      */
     static PathResult shortestPath(Graph g, Node from, Node to, String weighting, boolean followDirection) {
         java.util.Map<Node, Double> dist = new java.util.HashMap<>();
@@ -6944,7 +6946,6 @@ public class GephiControlService {
         ways.put(from, 1L);
         queue.add(new Object[] {from, 0.0});
         java.util.Set<Node> done = new java.util.HashSet<>();
-        final double eps = 1e-9;
         while (!queue.isEmpty()) {
             Object[] head = queue.poll();
             Node n = (Node) head[0];
@@ -6954,6 +6955,8 @@ public class GephiControlService {
             if (n == to) {
                 break;
             }
+            java.util.Map<Node, Edge> shortest = new java.util.LinkedHashMap<>();
+            java.util.Map<Node, Double> steps = new java.util.HashMap<>();
             for (Edge e : g.getEdges(n).toArray()) {
                 Node other = g.getOpposite(n, e);
                 if (followDirection && e.isDirected() && e.getSource() != n) {
@@ -6967,14 +6970,23 @@ public class GephiControlService {
                 if (!(step > 0) || Double.isInfinite(step)) {
                     continue;
                 }
-                double d = dist.get(n) + step;
+                Double best = steps.get(other);
+                if (best == null || step < best) {
+                    steps.put(other, step);
+                    shortest.put(other, e);
+                }
+            }
+            for (java.util.Map.Entry<Node, Edge> tie : shortest.entrySet()) {
+                Node other = tie.getKey();
+                double d = dist.get(n) + steps.get(other);
                 Double known = dist.get(other);
-                if (known == null || d < known - eps) {
+                double rounding = 1e-12 * d;
+                if (known == null || d < known - rounding) {
                     dist.put(other, d);
                     ways.put(other, ways.get(n));
-                    via.put(other, e);
+                    via.put(other, tie.getValue());
                     queue.add(new Object[] {other, d});
-                } else if (Math.abs(d - known) <= eps) {
+                } else if (d <= known + rounding) {
                     ways.merge(other, ways.get(n), Long::sum);
                 }
             }

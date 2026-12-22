@@ -1,0 +1,24 @@
+{
+ "files": {
+  "formal/GephiModel.lean": "71c64fb242a0a9a8e02e2f00849174039234dc38f5435ca272af6258a558a057",
+  "formal/GephiModel/Endpoints.lean": "1ea7d6ae029f8618addc160b6a91b3bde63912fac750806d28fdc107d2babee3",
+  "formal/GephiModel/LayoutMatch.lean": "dc1a41868b2af12583df73420d8eef474c8dc87754a94fcfdde24743b1bd8c03",
+  "formal/GephiModel/Ledger.lean": "09eeed96d072bfcd15eb4a32e22c7bd347b38f3c94c877855dab2460d84073a4",
+  "formal/GephiModel/Snapshot.lean": "7c76b9dfd21d6120369e3ef41b8ffaf7a9c56587de155159b6fdae2e064e4484",
+  "formal/README.md": "f95c5839137b52a5afdb9d31bd34cbfc0f539e21c2cd2891c16bef37eb3a5a66",
+  "formal/axioms.lean": "91b11df06c8fa48cc9fdab2a0d035e18e3d1621df965503891e7fa85375739dd",
+  "formal/check.sh": "b9fedc8aa5856994fedd3ddd21f512d96a5f3f27463159268f90065c16939633",
+  "formal/lake-manifest.json": "2e27ebba59e8ee93aecad17da9b77cddabc38bead9c35541c017bf7c13ddfd63",
+  "formal/lakefile.toml": "4bbe410cee6d109bfe3f722c37fcaeecd1d83e7ec39207dcf734922938c7fabe",
+  "formal/lean-toolchain": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a",
+  "formal/modeled.txt": "1cffd0307896123d342acaaf8a5e54b8a069558e31a3ad85e201c7b7a9523ee5",
+  "formal/stamp.py": "69f21e89c6867dc4386096d15ee1c15d701b06b8f02771ffc4f5ff90cab05a58",
+  "formal/tla/Layout.tla": "f31716e65189c9dd0817d05ed1e7f6e0abec7a1112067def5b272a9e6d3e853c",
+  "formal/tla/PluginLayout.tla": "945a9e4de0468d2a9b2b400f474f01f72f14a4a7fa8f4b316b6e6f0fa3c5f10c",
+  "formal/tla/PluginStats.tla": "bfd65cb15fabf5899c2f1a5426d2dc87ef185c8c7f53215565fc8c3b29c6a0c2",
+  "formal/tla/ReadGate.tla": "6fa9ba2726a723074e5021a659764edb6b294c9c02ba22a74e0a8538fde8addc",
+  "formal/tla/Workspace.tla": "e542ed73fd98cfc96d4e27496f882a4945f4e10a30597fe5f779d4b7f8685ea5",
+  "formal/tla/check.sh": "eac3fe1894e86b12df6bc6057d7107cf07be084b00905d102fc298c1a275b1f6"
+ },
+ "version": 1
+}

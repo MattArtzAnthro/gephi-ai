@@ -1051,3 +1051,72 @@ def test_automatic_cuts_come_from_the_weights_of_pairs_not_of_single_ties():
     by = variants_by_name(result)
     assert [v["name"] for v in result["variants"]] == ["all ties", "weight >= 3"]
     assert by["weight >= 3"]["edges_dropped"] == 2
+
+
+def _split_tie(parts, total, others):
+    """Pair a-b in several ties that add up to `total` except in the last digit, among `others`."""
+    assert sum(parts) != total and abs(sum(parts) - total) < 1e-9
+    return [edge("a", "b", w=w) for w in parts] + [edge(s, t, w=w) for s, t, w in others]
+
+
+def test_a_pair_whose_ties_add_up_to_the_cut_is_kept_despite_rounding():
+    # 0.7 + 0.1 + 0.1 is 0.8999999999999999.
+    edges = _split_tie([0.7, 0.1, 0.1], 0.9, [("b", "c", 5.0), ("c", "d", 0.2)])
+    out = run([], edges, {"kind": "connected", "a": "a", "b": "c"}, directed=False,
+                 drop_weight_below=[0.9])
+    row = variants_by_name(out)["weight >= 0.9"]
+    assert row["holds"] is True and row["edges_dropped"] == 1
+
+
+def test_ties_equal_but_for_rounding_give_no_automatic_cut():
+    edges = _split_tie([0.7, 0.1, 0.1], 0.9, [("b", "c", 0.9), ("c", "d", 0.9)])
+    out = run([], edges, {"kind": "connected", "a": "a", "b": "d"}, directed=False)
+    assert [v["name"] for v in out["variants"]] == ["all ties"]
+    assert any("every tie has weight 0.9" in n for n in out["notes"])
+
+
+def test_the_automatic_cut_is_the_next_weight_not_the_lightest_one_rounded():
+    edges = _split_tie([0.7, 0.1, 0.1], 0.9, [("b", "c", 0.9), ("c", "d", 4.0), ("d", "e", 4.0)])
+    out = run([], edges, {"kind": "connected", "a": "a", "b": "c"}, directed=False)
+    assert [v["name"] for v in out["variants"]] == ["all ties", "weight >= 4"]
+    assert out["variants"][1]["edges_kept"] == 2
+
+
+def test_a_median_equal_to_the_first_cut_but_for_rounding_is_not_a_second_cut():
+    # Sorted: 0.1, the pair's 0.8999999999999999 three times, 0.9 five times. The median is 0.9.
+    chain = [(s, t, 0.9) for s, t in ("bc", "cd", "de", "ef", "fg")]
+    edges = [edge("x", "y", w=0.1), *_split_tie([0.7, 0.1, 0.1], 0.9, chain)]
+    out = run([], edges, {"kind": "connected", "a": "a", "b": "e"}, directed=False)
+    assert [v["name"] for v in out["variants"]] == ["all ties", "weight >= 0.9"]
+    assert not any("listed once" in n for n in out["notes"])
+
+
+def test_a_shared_group_does_not_depend_on_the_order_of_the_ties():
+    # Louvain visits neighbours in the order they were added, which decides this one: the two
+    # orders gave opposite answers.
+    ties = [("1", "3", 3.0), ("1", "4", 3.0), ("2", "3", 2.0), ("3", "4", 2.0), ("4", "5", 2.0)]
+    other = [("4", "1", 3.0), ("5", "4", 2.0), ("3", "4", 2.0), ("3", "2", 2.0), ("3", "1", 3.0)]
+    claim = {"kind": "same_group", "a": "1", "b": "5"}
+    one, two = (run([], [edge(s, t, w=w) for s, t, w in listed], claim, directed=False)
+                for listed in (ties, other))
+    assert one["variants"][0]["together_in"] == two["variants"][0]["together_in"]
+
+
+@pytest.mark.parametrize("weights", [(2e9, 2e9 + 1, 2e9 + 2), (1e-13, 3e-13, 5e-13)])
+def test_weights_that_differ_by_more_than_rounding_are_cut_apart(weights):
+    low, middle, high = weights
+    edges = [edge("a", "b", w=low), edge("b", "c", w=middle), edge("c", "d", w=high)]
+    claim = {"kind": "connected", "a": "a", "b": "b"}
+    for cuts in ({"drop_weight_below": [middle]}, {}):
+        result = run([], edges, claim, directed=False, **cuts)
+        assert [v["holds"] for v in result["variants"]][:2] == [True, False]
+
+
+def test_a_shared_group_does_not_depend_on_the_order_a_pair_s_weights_add_up_in():
+    # 0.1 + 0.2 + 0.3 is 0.6000000000000001 one way round and 0.6 the other.
+    ties = [("0", "1", .6), ("0", "2", .6), ("1", "3", .1), ("1", "3", .2), ("1", "3", .3),
+            ("2", "3", .6)]
+    claim = {"kind": "same_group", "a": "2", "b": "3"}
+    one, two = (run([], [edge(s, t, w=w) for s, t, w in listed], claim, directed=False)
+                for listed in (ties, ties[::-1]))
+    assert one["variants"][0]["together_in"] == two["variants"][0]["together_in"]

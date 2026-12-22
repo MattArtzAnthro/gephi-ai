@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import time
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
@@ -721,3 +722,113 @@ def test_a_shape_no_exact_solver_finishes_is_still_laid_out_quickly_and_says_so(
     assert all(np.isfinite([p["x"], p["y"]]).all() for p in positions)
     assert len(notes) == 1 and "approximate" in notes[0]
     assert elapsed < 45.0, f"took {elapsed:.1f} s"
+
+
+# ─── The graph as Gephi hands it over ───────────────────────────
+
+def _gexf(n, pairs, weights):
+    nodes = "".join(f'<node id="v{i}" label="v{i}"/>' for i in range(n))
+    edges = "".join(f'<edge id="{i}" source="v{s}" target="v{t}" weight="{w}"/>'
+                    for i, ((s, t), w) in enumerate(zip(pairs, weights)))
+    return ('<gexf xmlns="http://gexf.net/1.3" version="1.3"><graph defaultedgetype="undirected">'
+            f"<nodes>{nodes}</nodes><edges>{edges}</edges></graph></gexf>")
+
+
+async def _laid_out(monkeypatch, content, **kwargs):
+    """The tool's reply, and the positions it sent to Gephi."""
+    import gephi_mcp
+
+    sent = {}
+
+    async def export():
+        return {"success": True, "content": content}
+
+    async def request(method, endpoint, params=None, json_data=None, timeout=None):
+        if endpoint == "/graph/nodes/positions":
+            sent.update({p["id"]: (p["x"], p["y"]) for p in json_data["positions"]})
+        return {"success": True}
+
+    monkeypatch.setattr(gephi_mcp, "_export_gexf_inline", export)
+    monkeypatch.setattr(gephi_mcp.gephi, "request", request)
+    return json.loads(await gephi_mcp.gephi_similarity_layout(**kwargs)), sent
+
+
+RING = [(i, (i + 1) % 12) for i in range(12)] + [(0, 5), (2, 9), (3, 7)]
+UNEVEN = [1.0, 40.0, 2.0] * 5
+
+
+async def test_the_layout_in_gephi_is_the_embedding_of_the_weighted_graph(monkeypatch):
+    out, sent = await _laid_out(monkeypatch, _gexf(12, RING, UNEVEN), projection="spectral")
+    assert out["success"] is True
+
+    tie = np.zeros((12, 12))
+    for (s, t), w in zip(RING, UNEVEN):
+        tie[s, t] = tie[t, s] = w
+    root = np.sqrt(tie.sum(axis=1))
+    laplacian = np.eye(12) - tie / np.outer(root, root)
+    xy = np.array([sent[f"v{i}"] for i in range(12)])
+    # Each axis is an eigenvector of the weighted Laplacian, moved and scaled.
+    _, vectors = np.linalg.eigh(laplacian)
+    for axis in (0, 1):
+        assert abs(np.corrcoef(xy[:, axis], vectors[:, axis + 1])[0, 1]) > 1 - 1e-9
+
+
+async def test_the_role_basis_counts_ties_whatever_they_weigh(monkeypatch):
+    _, even = await _laid_out(monkeypatch, _gexf(12, RING, [1.0] * 15), basis="role",
+                              projection="pca")
+    _, uneven = await _laid_out(monkeypatch, _gexf(12, RING, [0.0, -3.0, 40.0] * 5), basis="role",
+                                projection="pca")
+    assert even == uneven
+
+
+async def test_every_node_of_a_large_graph_is_placed(monkeypatch):
+    chain = [(i, i + 1) for i in range(1599)]
+    out, sent = await _laid_out(monkeypatch, _gexf(1600, chain, [1.0] * 1599),
+                                projection="spectral", finish_noverlap=False)
+    assert len(sent) == out["nodes_positioned"] == 1600
+
+
+@pytest.mark.parametrize("weight", ["-1.0", "NaN", "Infinity"])
+async def test_a_weight_that_is_no_closeness_is_refused_and_nothing_moves(monkeypatch, weight):
+    out, sent = await _laid_out(monkeypatch, _gexf(12, RING, [weight] + [1.0] * 14),
+                                projection="spectral")
+    assert out["success"] is False and "v0" in out["error"] and 'basis="role"' in out["error"]
+    assert sent == {}
+
+
+def test_a_tie_that_weighs_nothing_draws_nothing_together():
+    pairs = [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e"), ("e", "f"), ("a", "c"), ("a", "f")]
+    with_tie = _graph("abcdef", pairs, [1, 2, 3, 1, 2, 1, 0])
+    without = _graph("abcdef", pairs[:-1], [1, 2, 3, 1, 2, 1])
+    assert (compute_similarity_positions(with_tie, projection="spectral")
+            == compute_similarity_positions(without, projection="spectral"))
+    with pytest.raises(ValueError, match="needs edges"):
+        compute_similarity_positions(_graph("abcdef", pairs, [0] * 7), projection="spectral")
+
+
+def test_role_features_of_a_large_hub_stay_within_a_memory_budget():
+    # Two steps from one leaf of a star reach every other leaf: held at once, that is a number
+    # for every pair of leaves, 200 MB here and gigabytes at 12,000.
+    names = [f"v{i:04d}" for i in range(4000)]
+    star = _graph(names, [(names[0], k) for k in names[1:]])
+    tracemalloc.start()
+    try:
+        compute_similarity_positions(star, basis="role", projection="pca")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 80e6
+
+
+@pytest.mark.parametrize("budget", [1, 40, 10**9])
+def test_role_features_are_the_same_in_blocks_of_any_size(monkeypatch, budget):
+    g = irregular(60)
+    g["nodes"].append({"key": "alone"})
+    ids, tie = similarity._adjacency(g, weighted=False)
+    monkeypatch.setattr(similarity, "TWO_STEP_BUDGET", budget)
+    table = similarity._role_feature_table(tie)
+    linked = (tie.toarray() > 0).astype(int)
+    two = linked @ linked
+    reach = ((two + linked) > 0) & ~np.eye(len(ids), dtype=bool)
+    assert np.allclose(table[:, 4], np.log1p((two * linked).sum(axis=1) / 2))
+    assert np.allclose(table[:, 5], np.log1p(reach.sum(axis=1)))

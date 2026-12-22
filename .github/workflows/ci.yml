@@ -87,6 +87,11 @@ jobs:
         if: matrix.python-version == '3.12'
         working-directory: mcp-server
         run: bandit -q -c pyproject.toml -r .
+      - name: Proof stamp
+        # The provers run on the maintainer's machine (formal/README.md); this says whether they
+        # passed on the models as pushed.
+        if: matrix.python-version == '3.12'
+        run: python -B formal/stamp.py --check
       - name: Type check
         # Once: mypy checks against 3.12 on every runner (see [tool.mypy] in pyproject.toml).
         if: matrix.python-version == '3.12'

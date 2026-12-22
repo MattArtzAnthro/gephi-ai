@@ -12,8 +12,35 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   (https://doi.org/10.2139/ssrn.7788262), and its Citation section gives the paper for the
   method and the Zenodo DOI for the software. A new `CITATION.cff` turns on GitHub's "Cite this
   repository" button with the paper as the preferred citation.
+- **A stamp for the formal models.** `formal/check.sh` now runs both provers and records the files
+  they passed on in `formal/stamp.json`; `scripts/check.sh` and CI fail when a model has changed
+  since.
 
 ### Fixed
+- **`gephi_extract_backbone` counts the nodes a node is tied to, not its ties.** A two-way tie, or
+  ties of two types between the same nodes, counted as two contacts, which could prune a node's
+  only contact and leave it with none. All the ties between two nodes are now one contact, judged
+  on their combined weight and kept or removed together. **Results change** on a graph where
+  some pair of nodes has more than one tie, or a node a tie to itself; other graphs keep the same
+  backbone.
+- **`gephi_extract_backbone` leaves in Gephi the edges it reports.** With ties of two types
+  between the same nodes it could report a tie as removed and leave it in the graph.
+- **`gephi_edge_sensitivity` no longer drops a tie over a rounding error.** Parallel ties of 0.7,
+  0.1 and 0.1 add up to 0.8999999999999999, which fell below a cut at 0.9. The automatic cuts had
+  the same fault, and could list a cut that only separated weights equal but for rounding.
+- **`gephi_similarity_layout` uses edge weights.** Its spectral basis was documented as weighted
+  but read every tie as 1. **Results change** on every graph whose ties differ in weight; the role
+  basis, and graphs whose ties all weigh the same, keep their layout. A tie of weight 0 now draws
+  nothing together, and a negative weight is refused with a message.
+- **`gephi_similarity_layout` places every node.** On a graph of more than 1,500 nodes it placed
+  only the 1,500 with the most ties and left the others where they were, without saying so.
+- **`gephi_find_shortest_path` counts and compares paths correctly.** Two ties between the same
+  nodes counted as two equally short paths. Lengths closer than 0.000000001 counted as equal,
+  so with very small lengths, or very large strengths, it could return a longer path.
+- **`gephi_edge_sensitivity` gives one answer to a `same_group` claim.** It could depend on the
+  order in which Gephi listed the ties.
+- **`gephi_merge_nodes` is described as it works.** Its description said column values were merged;
+  only the surviving node's are kept, and a tie it already has is dropped with its weight.
 - **`gephi_compare_to_random` no longer fails on Python 3.11 when the ties weigh nothing.** A
   graph with no ties, or with weights that add up to 0, now reports modularity 0. Python 3.11
   installs networkx 3.6, whose modularity divided by the total weight; 3.7 returns 0.
@@ -33,6 +60,8 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   is one, and it had been refused since the network guard landed.
 - **Releases wait for CI.** `scripts/ci-green.sh` runs CI on the pushed release branch and fails
   unless every job passed; RELEASING.md runs it before the PyPI step.
+- The Lean model of the methods record follows the server: a record of a shared file is kept
+  beyond the limit of 20. A test holds the two together.
 - Two Java tests no longer depend on the machine: the preview-font test uses a font every JVM
   has, and the filter-to-workspace test waits for the workspace to be listed.
 
