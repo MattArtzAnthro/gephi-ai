@@ -21,14 +21,14 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.1,<3",
-    "httpx>=0.25.0",
-    "pydantic>=2.0.0",
-    "defusedxml>=0.7.1",
-    "numpy>=1.24",
+    "httpx>=0.25.0,<1",
+    "pydantic>=2.0.0,<3",
+    "defusedxml>=0.7.1,<1",
+    "numpy>=1.24,<3",
     "scipy>=1.17,<2",
     # 3.9 reads the tagger from JSON; 3.8 unpickled it (CVE-2024-39705).
     "nltk>=3.9,<4",
-    "pillow>=10.0",
+    "pillow>=10.0,<14",
     # gephi_edge_sensitivity rebuilds and re-measures the graph per edge definition.
     "networkx>=3.4,<4",
 ]
@@ -125,6 +125,8 @@ source = ["."]
 omit = ["tests/*", ".venv/*"]
 
 [tool.coverage.report]
+# Two decimals, so 97.96 does not round up to a floor of 98.
+precision = 2
 skip_empty = true
 # The floor only moves up. CI fails below it (python -m pytest --cov).
 fail_under = 98

@@ -5,6 +5,7 @@ or missing one fails here instead of at a user's terminal.
 """
 import json
 import re
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -346,3 +347,10 @@ def test_readme_cites_the_paper_and_the_software_by_doi():
     intro = text.split("## What you get", 1)[0]
     assert f"https://doi.org/{PAPER_DOI}" in intro, "the intro links the paper"
     assert "ssrn.com" not in text, "link the paper by its DOI, not the SSRN address"
+
+
+def test_requirements_txt_lists_what_the_package_requires():
+    project = tomllib.loads(_read("mcp-server/pyproject.toml"))["project"]
+    assert _read("mcp-server/requirements.txt").splitlines() == project["dependencies"]
+    for requirement in project["dependencies"]:
+        assert "<" in requirement, f"{requirement} has no upper limit"

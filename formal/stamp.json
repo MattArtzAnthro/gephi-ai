@@ -18,7 +18,7 @@
   "formal/tla/PluginStats.tla": "bfd65cb15fabf5899c2f1a5426d2dc87ef185c8c7f53215565fc8c3b29c6a0c2",
   "formal/tla/ReadGate.tla": "6fa9ba2726a723074e5021a659764edb6b294c9c02ba22a74e0a8538fde8addc",
   "formal/tla/Workspace.tla": "e542ed73fd98cfc96d4e27496f882a4945f4e10a30597fe5f779d4b7f8685ea5",
-  "formal/tla/check.sh": "eac3fe1894e86b12df6bc6057d7107cf07be084b00905d102fc298c1a275b1f6"
+  "formal/tla/check.sh": "4e6e59c1e1533153e3bd09c742f63c517079846c68b4d07aa2e6d335d0bd5d26"
  },
  "version": 1
 }

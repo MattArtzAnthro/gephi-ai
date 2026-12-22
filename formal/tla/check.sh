@@ -13,7 +13,13 @@ JAR=${TLA_JAR:-$HOME/.local/share/tla/tla2tools.jar}
 [[ -f "$JAR" ]] || { echo "tla: no tla2tools.jar at $JAR" >&2; exit 1; }
 command -v java >/dev/null || { echo "tla: no java on PATH" >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/tla-XXXXXX")
-trap 'rm -rf "$work"' EXIT
+finished=0
+cleanup() {
+  rm -rf "$work"
+  # bash 3.2 can exit 0 when an error stops a set -u script after a trap is set.
+  [[ $finished == 1 ]] || exit 1
+}
+trap cleanup EXIT
 cp ./*.tla "$work/"
 bad=0
 
@@ -95,4 +101,6 @@ ps unsynced      FALSE  TRUE   NoStaleStop   FAIL  # a stop marked a run that ha
 ps early-release TRUE   FALSE  StopReaches   FAIL  # a request gave up and released a statistic still running
 ps early-release TRUE   FALSE  OneAtATime    FAIL  # and a second run of it then started
 
-[[ $bad == 0 ]] && echo "tla: all as expected" || { echo "tla: FAILED: unexpected results" >&2; exit 1; }
+[[ $bad == 0 ]] || { echo "tla: FAILED: unexpected results" >&2; exit 1; }
+echo "tla: all as expected"
+finished=1

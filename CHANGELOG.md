@@ -15,6 +15,11 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   field name or column order fails them.
 
 ### Changed
+- **The similarity layout is quicker on large networks with a dense core and long chains.** Its
+  positions are the same.
+- **The server's libraries have upper limits.** A new major version of httpx, pydantic,
+  defusedxml, numpy or Pillow is no longer installed before it has been tested here.
+  `requirements.txt`, which had fallen behind, lists the same libraries as the package.
 - **The Java plugin's build and libraries are current.** Gson 2.15.0, which ships in the plugin,
   and the build and test tools. The NetBeans version stays with Gephi's, and Dependabot no longer
   proposes it. `GephiControlService` holds private locks, which the newer SpotBugs asks for.

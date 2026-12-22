@@ -5,8 +5,15 @@
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 cd "$(git rev-parse --show-toplevel)"
-COV_DIR="${TMPDIR:-/tmp}/check-$(basename "$PWD")"
-mkdir -p "$COV_DIR"
+# Its own folder, so two runs at once do not write one coverage file.
+COV_DIR=$(mktemp -d "${TMPDIR:-/tmp}/gephi-check.XXXXXX")
+finished=0
+cleanup() {
+  rm -rf "$COV_DIR"
+  # bash 3.2 can exit 0 when an error stops a set -u script after a trap is set.
+  [[ $finished == 1 ]] || exit 1
+}
+trap cleanup EXIT
 export COVERAGE_FILE="$COV_DIR/.coverage"
 
 # The environment is untracked, so a checkout made for one run (the pre-push gate's worktree) has
@@ -43,3 +50,4 @@ if git diff --cached --name-only | grep -q '^gephi-ai-plugin/'; then
   (cd gephi-ai-plugin && JAVA_HOME=$(/usr/libexec/java_home -v 21) \
      mvn -B -q -o -Dmaven.antrun.skip=true verify)
 fi
+finished=1

@@ -275,8 +275,12 @@ def _peeled_shift_invert(N, k: int, ids: list[str],
         core_solve = spl.splu(schur, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
                               options={"SymmetricMode": True}).solve
     else:
+        # By row: conjugate gradients spends its time multiplying by this matrix, and that is
+        # quicker than by column. The matrix is symmetric, so the products are the same.
+        by_row = schur.tocsr()
+
         def core_solve(b: np.ndarray) -> np.ndarray:
-            x, stopped = spl.cg(schur, b, rtol=_CG_TOLERANCE, atol=0.0, maxiter=CG_ITERATIONS)
+            x, stopped = spl.cg(by_row, b, rtol=_CG_TOLERANCE, atol=0.0, maxiter=CG_ITERATIONS)
             if stopped:
                 raise _NotConvergedError
             return x
