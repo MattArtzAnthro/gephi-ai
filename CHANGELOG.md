@@ -4,7 +4,7 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## Java plugin 1.9.2 / MCP server 1.27.1 / workflow packages 1.26.1
 
 ### Fixed
 - **Ordinary failures no longer reach Gephi's crash reporter as bugs.** Gephi's crash reporter
