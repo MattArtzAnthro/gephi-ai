@@ -5051,14 +5051,8 @@ STRUCTURE_MAX_EDGES = 20_000
 PROJECTION_MAX_TIES = 60_000
 
 
-async def _read_whole_graph(columns: str, max_edges: int, too_many: str
-                            ) -> dict[str, Any]:
-    """Every node (with `columns`) and every edge, or a failure saying why not.
-
-    A read that comes back short is refused, never measured: a result must describe the whole
-    graph. `too_many` is the refusal when the graph has more edges than `max_edges`, formatted
-    with {total}, {read} and {limit}.
-    """
+async def _read_all_nodes(columns: str) -> dict[str, Any]:
+    """Every node, with one column, or a failure saying why not. A short read is refused."""
     if "," in columns:
         # The plugin splits `columns` at commas, so "Dept, 2020" would come back as Dept alone,
         # and Dept would be measured under the other name.
@@ -5074,6 +5068,20 @@ async def _read_whole_graph(columns: str, max_edges: int, too_many: str
         return {"success": False,
                 "error": f"the graph has {node_total} nodes and {len(node_list)} were read, so "
                          "the check would measure part of the graph; try again"}
+    return {"success": True, "nodes": node_list}
+
+
+async def _read_whole_graph(columns: str, max_edges: int, too_many: str
+                            ) -> dict[str, Any]:
+    """Every node (with `columns`) and every edge, or a failure saying why not.
+
+    A read that comes back short is refused, never measured: a result must describe the whole
+    graph. `too_many` is the refusal when the graph has more edges than `max_edges`, formatted
+    with {total}, {read} and {limit}.
+    """
+    nodes = await _read_all_nodes(columns)
+    if not nodes.get("success"):
+        return nodes
     edges = await gephi.request("GET", "/graph/edges", params={"limit": max_edges},
                                 timeout=SLOW_REQUEST_TIMEOUT)
     if not edges.get("success", True):
@@ -5084,7 +5092,7 @@ async def _read_whole_graph(columns: str, max_edges: int, too_many: str
         return {"success": False,
                 "error": too_many.format(total=total, read=len(edge_list), limit=max_edges)}
     directed_flags = {bool(e.get("directed")) for e in edge_list}
-    return {"success": True, "nodes": node_list, "edges": edge_list,
+    return {"success": True, "nodes": nodes["nodes"], "edges": edge_list,
             "directed": directed_flags == {True}, "mixed": len(directed_flags) > 1}
 
 
@@ -5246,8 +5254,25 @@ async def gephi_group_mixing(column: str, numeric: bool = False,
     return fmt(result)
 
 
-async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed: int | None
-                              ) -> str:
+async def _read_rule(rule_column: str, nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Each node's value in the rule column, or a failure. A read of its own, because
+    `_column_value` can tell a value's column only when one column was asked for."""
+    read = await _read_all_nodes(rule_column)
+    if not read.get("success"):
+        return read
+    values = {str(n["id"]): _column_value(n, rule_column) for n in read["nodes"]}
+    if values.keys() != {str(n["id"]) for n in nodes}:
+        return {"success": False,
+                "error": "The graph changed while it was being read; try again."}
+    if all(v is None for v in values.values()):
+        return {"success": False,
+                "error": f"No node has a value in {rule_column!r}. gephi_get_columns lists the "
+                         "columns."}
+    return {"success": True, "values": values}
+
+
+async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed: int | None,
+                              rule_column: str | None) -> str:
     """gephi_compare_to_random for two-mode data: the projection against shuffled memberships."""
     read = await _read_whole_graph(mode_column, CHANCE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
     if not read.get("success"):
@@ -5257,8 +5282,15 @@ async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed:
                        for n in read["nodes"]],
              "edges": [{"source": str(e["source"]), "target": str(e["target"])}
                        for e in read["edges"]]}
+    values: dict[str, Any] = {}
+    if rule_column is not None:
+        rule = await _read_rule(rule_column, read["nodes"])
+        if not rule.get("success"):
+            return fmt(rule)
+        values = rule["values"]
     try:
         kept, pairs, within, unplaced = memberships(graph, mode_column, keep)
+        allowed = None if rule_column is None else chance.membership_rule(values, pairs)
         most = chance.most_shared_ties(pairs)
         if most > PROJECTION_MAX_TIES:
             raise ValueError(
@@ -5266,22 +5298,39 @@ async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed:
                 f"{PROJECTION_MAX_TIES:,}. A few very large events make most of them: leave those "
                 "out, in a copy of the workspace, and say so.")
         result = await asyncio.to_thread(chance.shared_structure, kept, pairs,
-                                         rewirings=rewirings, seed=seed)
+                                         rewirings=rewirings, seed=seed, allowed=allowed)
     except ValueError as refused:
         return fmt({"success": False, "error": str(refused)})
-    result = {"success": True, "mode_column": mode_column, "kept_mode": keep, **result,
-              "notes": set_aside_notes(within, unplaced, mode_column)}
+    notes = set_aside_notes(within, unplaced, mode_column)
+    ruled: dict[str, Any] = {}
+    recorded: dict[str, Any] = {}
+    if rule_column is not None:
+        ruled = {"rule_column": rule_column}
+        recorded = {**ruled, "without_rule": {k: v["share"]
+                                              for k, v in result["without_rule"].items()}}
+        unruled = sum(not chance.rule_values(values[n]) for n in {n for p in pairs for n in p})
+        if unruled:
+            notes.append(f"{unruled:,} node(s) have no value in {rule_column!r}, so the rule "
+                         "left them open to every partner")
+        stuck = result["never_moved"]
+        if stuck:
+            notes.append(f"{stuck:,} of {result['memberships']:,} memberships were the same in "
+                         "every shuffle under the rule; the more there are, the less a pattern "
+                         "within chance says about choice")
+    result = {"success": True, "mode_column": mode_column, "kept_mode": keep, **ruled, **result,
+              "notes": notes}
     result["sentence"] = chance.sentence(result)
     LEDGER.record("random_comparison", mode_column=mode_column, kept_mode=keep,
                   rewirings=rewirings, seed=result["seed"],
-                  shares={k: v["share"] for k, v in result["chance"].items()})
+                  shares={k: v["share"] for k, v in result["chance"].items()}, **recorded)
     return fmt(result)
 
 
 @_tool(name="gephi_compare_to_random")
 async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
                                   seed: int | None = None, mode_column: str | None = None,
-                                  keep: str | None = None) -> str:
+                                  keep: str | None = None,
+                                  rule_column: str | None = None) -> str:
     """Is the graph more clustered, or more divided into groups, than its degrees alone make it?
 
     Read-only. A graph with a few hubs shows clustering and communities whatever made its ties.
@@ -5303,6 +5352,14 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
     compared with projections of shuffled memberships: every person keeps their number of events
     and every event its size.
 
+    rule_column: with those two, for data where a rule decided who could join what (members of
+    one chamber, entrants of one sex, staff of one site). Name a column that people and events
+    both carry; a person is then placed only at events sharing a value. "|" separates several
+    values, and a node with none is open to all. The comparison is made both ways, `chance`
+    under the rule and `without_rule` ignoring it, and the sentence says when the rule accounts
+    for the pattern. Refused when a recorded membership breaks the rule. A rule about time (a
+    paper cites only earlier ones) cannot be given this way; say so if one applies.
+
     The share is the fraction of rewired graphs scoring at least the observed value, (k + 1) /
     (n + 1), never 0. Above 0.05 the sentence says the value is within what rewiring produces.
     Refuses graphs over 20,000 edges (100 rewirings of 10,000 edges take about half a minute),
@@ -5323,7 +5380,11 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
                     "error": "mode_column and keep go together: the column that separates the two "
                              "kinds of node, and the kind whose shared ties are measured."})
     if mode_column is not None and keep is not None:
-        return await _compare_projection(mode_column, keep, rewirings, seed)
+        return await _compare_projection(mode_column, keep, rewirings, seed, rule_column)
+    if rule_column is not None:
+        return fmt({"success": False,
+                    "error": "rule_column needs mode_column and keep: it says which of the kept "
+                             "nodes could belong to which partners in two-mode data."})
     read = await _read_whole_graph("label", STRUCTURE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
     if not read.get("success"):
         return fmt(read)

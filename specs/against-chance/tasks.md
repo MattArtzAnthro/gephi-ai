@@ -1,8 +1,8 @@
 # Implementation Plan
 
 ## Progress Summary
-- **Total Tasks**: 6
-- **Completed**: 6
+- **Total Tasks**: 8
+- **Completed**: 8
 - **Remaining**: 0
 - **Progress**: 100%
 
@@ -51,3 +51,14 @@ _Completed tasks are ticked in place below._
   - Test first: tests/test_chance_two_mode.py::test_r6_1_one_big_event_is_not_more_clustered_than_chance (fails: no function yet)
   - Membership shuffles from the directed swap chain, the sentence, the refusals, the note on a projection
   - Requirements: [R6.1], [R6.2], [R6.3], [R6.4], [R6.5], [R6.6], [R6.7]
+
+### Phase 4: Rules and right groups
+
+- [x] 7. `chance.membership_rule`, `_PermittedWalk` and the `rule_column` argument
+  - Test first: tests/test_chance_rules.py::test_r7_1_r7_2_every_shuffle_obeys_the_rule_and_keeps_the_counts (fails: no function yet)
+  - Walks along permitted partners, both comparisons, the sentence, the refusals, the Lean model, the docs
+  - Requirements: [R7.1], [R7.2], [R7.3], [R7.4], [R7.5], [R7.6], [R7.7]
+
+- [x] 8. The warning that divided is not correctly divided
+  - Test first: tests/test_chance_rules.py::test_r8_1_divided_is_not_said_to_be_rightly_divided (fails: no warning yet)
+  - Requirements: [R8.1]

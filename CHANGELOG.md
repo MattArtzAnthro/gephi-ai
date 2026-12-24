@@ -13,16 +13,27 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   `keep`, run in the two-mode workspace, the projection is compared with projections of shuffled
   memberships instead: every person keeps their number of events and every event its size. On 31
   real two-mode networks the two comparisons disagreed about clustering on 16.
+- **`gephi_compare_to_random` can obey a rule about who could belong to what.** Men and women enter
+  different gymnastics events, so shuffles that mix them make the split between the two look like a
+  finding. With `rule_column`, a node is placed only with a partner that shares a value in that
+  column, and the result gives the comparison with the rule and without it. On 22 real networks
+  with rules of this kind, the verdict on clustering or modularity changed on 9, and on one more the
+  rule left nothing to shuffle.
 - **`gephi_extract_backbone` can keep the network in one piece.** `connected=true` also keeps the
   strongest ties that hold each component together, so no node loses its last tie.
   `stats.nodes_without_ties` now says how many nodes the filter left with none.
 
 ### Changed
+- When modularity is above chance, `gephi_compare_to_random` now says this does not show that the
+  groups found are the right ones, and to run `gephi_community_stability` before naming any.
 - `gephi_bipartite_projection` returns a `note` saying where to run the comparison with chance.
 
 ### Tests
 - Laws that must hold whatever the network: renaming the nodes, reordering the rows or changing the
   unit of weight does not change a projection, a backbone, brokerage or a comparison of groupings.
+- `formal/GephiModel/Walk.lean` proves that shuffling under a rule keeps every count, repeats
+  nothing, never breaks the rule, and that each step can be taken back. Tests check on small tables
+  that the shuffles reach every permitted table and favour none.
 
 ## Java plugin 1.9.2 / MCP server 1.27.1 / workflow packages 1.26.1
 

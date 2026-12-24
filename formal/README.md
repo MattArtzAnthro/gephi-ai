@@ -28,6 +28,7 @@ another file.
 | `GephiModel/Endpoints.lean` | `stats_integrity.mutates_graph`, `replaces_graph` | A call that replaces the graph always counts as changing it, so the methods record is never left describing a replaced graph; a GET never does either; an unlisted path counts as a change. |
 | `GephiModel/Snapshot.lean` | `gephi_mcp._new_copy_id` | The workspace taken for a duplicate's copy is never the original, never one that existed before, and is in the list just read. |
 | `GephiModel/Ledger.lean` | `session_ledger.Ledger` | One legend item per channel; a change of graph starts an empty record; 20 earlier ones are kept and, beyond them, every one that records a shared file; the record just ended is kept unless 20 of those already fill the places; a reset channel leaves the legend. |
+| `GephiModel/Walk.lean` | `chance._PermittedWalk` | Shuffling memberships under a rule keeps every node's number and every partner's size, repeats no membership and never breaks the rule, however long the walk; each step can be taken back. It does not prove that every permitted table is reached or that none is favoured. |
 | `tla/Workspace.tla` | undo snapshot, `gephi_undo`, `gephi_whatif`, `gephi_compare_workspaces` | Undo removes only the snapshot's source; the record describes the workspace on screen; no change lands on a workspace other than the one on screen at the call. |
 | `tla/Layout.tla` | `gephi_run_layout`, `gephi_stop_layout` | The record and a sync call's result say "stopped" exactly for a stopped layout. |
 | `tla/ReadGate.tla` | `_one_at_a_time`, `_ReadGate` | No read runs while a what-if or compare has switched workspaces; the gate always reopens. |
@@ -37,6 +38,9 @@ another file.
 
 `mcp-server/tests/test_formal_conformance.py` holds the Python prefix tuples to the Lean lists, and
 the ledger's trimming to the cases worked out in `Ledger.lean`.
+`mcp-server/tests/test_chance_rules.py` runs the worked cases of `Walk.lean` through
+`chance._PermittedWalk`, and checks on small tables, with exact probabilities, that walks reach every
+permitted table and favour none.
 `mcp-server/tests/test_workspace_and_layout_guards.py` has one test per TLA+ guard of the server;
 each fails with its guard removed. The plugin's guards are held by `LayoutPropertyNamesTest`,
 `StatisticClaimTest` and `PanelExecutionTest` in `gephi-ai-plugin/src/test`.
@@ -45,7 +49,7 @@ each fails with its guard removed. The plugin's guards are held by `LayoutProper
 
 Run `formal/check.sh` after a change to: the endpoint prefix tuples in `stats_integrity.py`; the
 snapshot, undo, what-if or `_read_graph` code; `gephi_run_layout` or `gephi_stop_layout`; the tool
-lock or read gate; `session_ledger.py`; in the plugin, layout staging, layout name matching, or
+lock or read gate; `session_ledger.py`; the shuffles under a rule in `chance.py`; in the plugin, layout staging, layout name matching, or
 the record of running statistics. Change the model in the same commit as the code.
 
 In `tla/check.sh`, a `current` row sets every guard as the server has it. A row with a guard off

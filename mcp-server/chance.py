@@ -12,7 +12,8 @@ Two comparisons, both from a graph read once from Gephi:
 - Two-mode structure. The same two measures of a projection (people tied by the events they
   shared), compared with projections of shuffled memberships. Everyone at one event is tied to
   everyone else there, so a projection is clustered before anyone has chosen anyone, and
-  rewiring its ties would call that a finding (Newman, Strogatz and Watts 2001).
+  rewiring its ties would call that a finding (Newman, Strogatz and Watts 2001). When a rule
+  decides who could belong to what, the shuffles can obey it, and the result is given both ways.
 
 Each comparison gives the observed value, the mean and the middle 95% of the chance values, and
 the share of chance values at least as extreme, (k + 1) / (n + 1), which is never 0.
@@ -42,6 +43,12 @@ REWIRINGS_RANGE = (20, 1000)
 #: Swaps before the first rewired graph, and between one and the next, per edge of the graph.
 BURN_IN_PER_EDGE = 10
 BETWEEN_PER_EDGE = 1
+
+#: Under a rule: memberships moved, on average, before the first shuffle and between one and the
+#: next, per membership; and the fewest walks each may take, for small tables.
+RULE_BURN_IN = 20
+RULE_BETWEEN = 2
+RULE_LEAST_WALKS = (200, 20)
 
 #: Shuffled labels held in memory at once, as label-cells; keeps a big graph's run small.
 _BATCH_CELLS = 20_000_000
@@ -786,14 +793,154 @@ _UNSHUFFLABLE = ("These memberships cannot be shuffled while keeping how many ea
                  "few of them, or no two that can be swapped), so there is no comparison to make.")
 
 
-def shuffled_memberships(pairs: list[tuple[str, str]], count: int, seed: int | random.Random
-                         ) -> Iterator[list[tuple[str, str]]]:
+Membership = tuple[str, str]
+#: The partners each node could belong to.
+Allowed = dict[str, list[str]]
+
+
+def rule_values(value: Any) -> frozenset[str]:
+    """The values one cell of a rule column names: split at "|", blanks dropped."""
+    if value is None:
+        return frozenset()
+    return frozenset(part.strip() for part in str(value).split("|") if part.strip())
+
+
+def membership_rule(values: dict[str, Any], pairs: list[Membership]) -> Allowed:
+    """The partners each node could belong to: those it shares a value with, and any partner when
+    either has none. Refuses a rule the recorded memberships break and one that forbids nothing.
+    """
+    nodes = {n: rule_values(values.get(n)) for n, _ in pairs}
+    partners = {p: rule_values(values.get(p)) for _, p in pairs}
+    # Nodes with the same values share one list, so a large graph is not listed node by node.
+    open_to = {held: [p for p, named in partners.items()
+                      if not held or not named or not held.isdisjoint(named)]
+               for held in set(nodes.values())}
+    allowed = {n: open_to[held] for n, held in nodes.items()}
+    within = {held: set(listed) for held, listed in open_to.items()}
+    broken = [f"{n} in {p}" for n, p in pairs if p not in within[nodes[n]]]
+    if broken:
+        raise ChanceError(
+            f"{len(broken):,} recorded membership(s) break the rule ({'; '.join(broken[:3])}"
+            f"{'; ...' if len(broken) > 3 else ''}), so it is not the rule that decided who "
+            "could belong. Correct the column, or give those nodes every value that applies, "
+            'separated by "|".')
+    if all(len(listed) == len(partners) for listed in open_to.values()):
+        raise ChanceError("This rule forbids nothing: every node could belong to every partner. "
+                          "Both kinds of node need values in the column; if they have them, leave "
+                          "rule_column out.")
+    return allowed
+
+
+class _PermittedWalk:
+    """Memberships shuffled under a rule, one walk at a time.
+
+    A walk takes one membership out, which leaves its node loose and a gap at its partner. The
+    loose node picks one of the partners it could belong to. If it is already there, nothing
+    happens; if that is the partner with the gap, it fills it and the walk ends; otherwise it
+    takes the place of one member, who is then loose.
+
+    Every permitted table is equally likely in the long run. Weigh a finished table by its number
+    of memberships and an unfinished one by the number of partners its loose node could belong
+    to: each step is then as likely as its reverse. A walk past `limit` steps is undone, which
+    keeps that true, because a walk and its reverse have the same length. The model is
+    formal/GephiModel/Walk.lean.
+    """
+
+    def __init__(self, pairs: list[Membership], allowed: Allowed) -> None:
+        self.partners = [p for _, p in pairs]
+        self.nodes = [n for n, _ in pairs]
+        self.present = set(pairs)
+        self.allowed = allowed
+        self.places: dict[str, list[int]] = {}
+        for i, partner in enumerate(self.partners):
+            self.places.setdefault(partner, []).append(i)
+        # Any two tables differ by closed trails of at most this many steps.
+        self.limit = 1000 + 10 * len(pairs)
+        self.gap = -1
+        self.loose = ""
+
+    def ties(self) -> list[Membership]:
+        return list(zip(self.nodes, self.partners, strict=True))
+
+    def take_out(self, i: int) -> None:
+        self.gap, self.loose = i, self.nodes[i]
+        self.present.remove((self.loose, self.partners[i]))
+
+    def settle(self, partner: str, i: int) -> bool:
+        """The loose node goes to `partner`, displacing the member at place `i` unless the gap is
+        there. True when that ends the walk."""
+        if (self.loose, partner) in self.present:
+            return False
+        self.present.add((self.loose, partner))
+        if partner == self.partners[self.gap]:
+            self.nodes[self.gap] = self.loose
+            return True
+        displaced = self.nodes[i]
+        self.nodes[i] = self.loose
+        self.present.remove((displaced, partner))
+        self.loose = displaced
+        return False
+
+    def walk(self, rng: random.Random) -> bool:
+        """One walk; whether it was finished and changed the table."""
+        self.take_out(int(rng.random() * len(self.nodes)))
+        before = {self.gap: self.nodes[self.gap]}
+        for _ in range(self.limit):
+            open_to = self.allowed[self.loose]
+            partner = open_to[int(rng.random() * len(open_to))]
+            places = self.places[partner]
+            i = places[int(rng.random() * len(places))]
+            before.setdefault(i, self.nodes[i])
+            if self.settle(partner, i):
+                now = {(self.nodes[j], self.partners[j]) for j in before}
+                return now != {(n, self.partners[j]) for j, n in before.items()}
+        self.present -= {(self.nodes[j], self.partners[j]) for j in before}
+        for j, node in before.items():
+            self.nodes[j] = node
+        self.present |= {(n, self.partners[j]) for j, n in before.items()}
+        return False
+
+
+def _rule_walks(pairs: list[Membership], allowed: Allowed) -> dict[str, int]:
+    """Walks before the first shuffle under a rule, and between one and the next. A walk moves
+    about as many memberships as its nodes have partners to choose from. The numbers are fixed
+    beforehand: stopping by the steps taken would favour tables that long walks lead to."""
+    steps = sum(len(allowed[n]) for n, _ in pairs) / len(pairs)
+    burn_in, between = RULE_LEAST_WALKS
+    return {"burn_in": max(burn_in, math.ceil(RULE_BURN_IN * len(pairs) / steps)),
+            "between": max(between, math.ceil(RULE_BETWEEN * len(pairs) / steps))}
+
+
+def _permitted_shuffles(pairs: list[Membership], count: int, rng: random.Random,
+                        allowed: Allowed) -> Iterator[list[Membership]]:
+    chain = _PermittedWalk(pairs, allowed)
+    walks = _rule_walks(pairs, allowed)
+    if not sum(chain.walk(rng) for _ in range(walks["burn_in"])):
+        raise ChanceError(
+            "There is no comparison to make: no permitted rearrangement of these memberships was "
+            "found. Under this rule, with each node keeping its number and each partner its size, "
+            "they may be the only ones possible.")
+    for i in range(count):
+        if i:
+            for _ in range(walks["between"]):
+                chain.walk(rng)
+        yield chain.ties()
+
+
+def shuffled_memberships(pairs: list[Membership], count: int, seed: int | random.Random,
+                         allowed: Allowed | None = None) -> Iterator[list[Membership]]:
     """`count` shuffles of who belongs to what: every node keeps its number of memberships,
     every partner its number of members, and no membership is repeated.
 
     The chain of `rewired` for directed ties, node to partner: a swap trades the partners of two
     memberships. Each end carries its side, so one name used on both sides stays two things.
+
+    With `allowed`, only memberships it lists are drawn, by `_PermittedWalk`.
     """
+    if allowed is not None:
+        rng = seed if isinstance(seed, random.Random) else random.Random(seed)
+        yield from _permitted_shuffles(pairs, count, rng, allowed)
+        return
     g = nx.DiGraph()
     g.add_edges_from(((0, node), (1, partner)) for node, partner in pairs)
     try:
@@ -824,31 +971,48 @@ def most_shared_ties(pairs: list[tuple[str, str]]) -> int:
     return sum(k * (k - 1) // 2 for k in sizes.values())
 
 
-def shared_structure(kept: list[str], pairs: list[tuple[str, str]], *, rewirings: int,
-                     seed: int | None) -> dict[str, Any]:
+def shared_structure(kept: list[str], pairs: list[Membership], *, rewirings: int,
+                     seed: int | None, allowed: Allowed | None = None) -> dict[str, Any]:
     """Average clustering and Louvain modularity of a projection, against projections of
-    shuffled memberships. The share counts shuffles scoring at least the observed value."""
+    shuffled memberships. The share counts shuffles scoring at least the observed value.
+
+    With `allowed`, `chance` holds the shuffles that obey the rule and `without_rule` the ones
+    that ignore it, which are those a run without the rule draws from the same seed.
+    `never_moved` counts the recorded memberships found in every shuffle that obeys the rule."""
     check_range("rewirings", rewirings, REWIRINGS_RANGE)
     seed = draw_seed(seed)
     rng = random.Random(seed)
     g = shared_ties(kept, pairs)
     observed = {"clustering": _clustering(g), "modularity": _modularity(g, rng)}
-    clustering, modularity = [], []
-    for drawn in shuffled_memberships(pairs, rewirings, rng):
-        h = shared_ties(kept, drawn)
-        clustering.append(_clustering(h))
-        modularity.append(_modularity(h, rng))
+
+    unmoved = set(pairs)
+
+    def compared(rule: Allowed | None) -> dict[str, Any]:
+        clustering, modularity = [], []
+        for drawn in shuffled_memberships(pairs, rewirings, rng, rule):
+            if rule is not None:
+                unmoved.intersection_update(drawn)
+            h = shared_ties(kept, drawn)
+            clustering.append(_clustering(h))
+            modularity.append(_modularity(h, rng))
+        return {
+            "clustering": entry(observed["clustering"], np.array(clustering), two_sided=False),
+            "modularity": entry(observed["modularity"], np.array(modularity), two_sided=False),
+        }
+
+    against: dict[str, Any] = {"chance": compared(None)}
+    swaps = {"burn_in": BURN_IN_PER_EDGE * len(pairs), "between": BETWEEN_PER_EDGE * len(pairs)}
+    if allowed is not None:
+        against = {"chance": compared(allowed), "without_rule": against["chance"],
+                   "never_moved": len(unmoved)}
+        swaps = _rule_walks(pairs, allowed)
     return {
         "graph": {"nodes": g.number_of_nodes(), "ties": g.number_of_edges(), "directed": False},
         "memberships": len(pairs),
         "observed": observed,
-        "chance": {
-            "clustering": entry(observed["clustering"], np.array(clustering), two_sided=False),
-            "modularity": entry(observed["modularity"], np.array(modularity), two_sided=False),
-        },
+        **against,
         "rewirings": rewirings,
-        "swaps": {"burn_in": BURN_IN_PER_EDGE * len(pairs),
-                  "between": BETWEEN_PER_EDGE * len(pairs)},
+        "swaps": swaps,
         "seed": seed,
     }
 
@@ -874,6 +1038,22 @@ _NAMES = {"ei": "E-I index", "assortativity": "Assortativity",
           "clustering": "Average clustering", "modularity": "Modularity"}
 
 
+def _beside_no_rule(share: float, without: float, shuffles: int) -> str:
+    """What the rule changed, from the share under it and the share without it."""
+    if (share > REPORT_SHARE) == (without > REPORT_SHARE):
+        return f"The reading is the same without the rule (share {without:.3f})."
+    # Twice the standard error of the difference between two shares near 0.05.
+    if abs(share - without) < 2 * math.sqrt(2 * REPORT_SHARE * (1 - REPORT_SHARE) / shuffles):
+        return (f"Without the rule the share is {without:.3f}, on the other side of "
+                f"{REPORT_SHARE}, but too close to this one to say that the rule matters; more "
+                "rewirings may settle it.")
+    if share > without:
+        return (f"Shuffles that ignore the rule make it look unlikely (share {without:.3f}), so "
+                "the rule accounts for what stood out.")
+    return (f"Shuffles that ignore the rule hid this (share {without:.3f}): it shows only "
+            "against what the rule allows.")
+
+
 def sentence(result: dict[str, Any]) -> str:
     """The comparison in words: each measure, its chance range, the count, and the share.
 
@@ -881,9 +1061,10 @@ def sentence(result: dict[str, Any]) -> str:
     """
     if "memberships" in result:
         n = result["rewirings"]
-        how = (f"in {n:,} projections with the memberships shuffled, each node keeping its number "
-               "and each partner its size")
-        nothing = "within what shuffled memberships produce"
+        obeying = " as the rule allows" if "without_rule" in result else ""
+        how = (f"in {n:,} projections with the memberships shuffled{obeying}, each node keeping "
+               "its number and each partner its size")
+        nothing = f"within what shuffled memberships produce{obeying and ' under the rule'}"
         extreme = "as high"
     elif "rewirings" in result:
         n = result["rewirings"]
@@ -922,4 +1103,11 @@ def sentence(result: dict[str, Any]) -> str:
         else:
             parts.append(f"{value}. {how[0].upper()}{how[1:]}, {spread}, so a value like this is "
                          "unlikely from chance alone.")
+        if "without_rule" in result:
+            parts.append(_beside_no_rule(
+                entry["share"], result["without_rule"][measure]["share"], compared))
+        if measure == "modularity" and entry["share"] <= REPORT_SHARE:
+            where = " on the projection" if "memberships" in result else ""
+            parts.append("That the graph is divided does not show that the groups found are the "
+                         f"right ones: run gephi_community_stability{where} before naming any.")
     return " ".join(parts)

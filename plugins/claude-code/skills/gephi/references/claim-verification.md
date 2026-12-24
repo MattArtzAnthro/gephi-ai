@@ -30,6 +30,7 @@ number.** Do not narrate a verdict before the measurement has run.
 | "these groups keep to themselves" / "people tie mostly within their own group" | `gephi_group_mixing(column)` on the group column | the E-I index and assortativity against shuffled labels: `share` at or below 0.05, or the value is within what group sizes alone produce |
 | "this network is tightly clustered" / "it divides into communities" | `gephi_compare_to_random()` | clustering and modularity against rewired graphs that keep every degree, with their `share` |
 | the same, of people tied by shared events, authors by shared papers, or any projection | `gephi_compare_to_random(mode_column=..., keep=...)` in the two-mode workspace | the same measures against shuffled memberships; run on the projection itself, the tool reports the events as a finding |
+| the same, where a rule decided who could join what (one chamber, one sex, one site) | add `rule_column=...`, a column both kinds of node carry | `chance` obeys the rule and `without_rule` ignores it; report both, and say when the rule accounts for the pattern |
 
 The measurement tools already exist; the work is picking the right one and
 reading its number honestly. `gephi_compare_nodes` and `gephi_whatif` are the

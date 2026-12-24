@@ -93,3 +93,24 @@ shows: everyone at one event is tied to everyone else there, which closes triang
 5. IF the projection could hold more ties than the comparison's limit THEN the server SHALL refuse and state the limit.
 6. WHEN a projection is made THEN its result SHALL say that the comparison belongs to the two-mode workspace, and how to run it.
 7. WHEN the user gives a seed THEN the server SHALL return identical results for the same graph and seed.
+
+### Requirement 7: Rules about who could belong to what [R7]
+**User Story:** As a researcher whose people could only join some events (members of one chamber,
+entrants of one sex), I want the shuffles to obey that rule, so that I do not report as choice a
+pattern the rule makes, or miss one it hides.
+
+#### Acceptance Criteria
+1. WHEN the user names a rule column THEN every shuffle SHALL place a node only with a partner that shares one of its values in that column; values are separated by `|`, and a node or partner with no value is open to all.
+2. Under a rule every shuffle SHALL still keep both sides' counts and repeat no membership.
+3. The shuffles SHALL be able to reach every permitted table with those counts, each equally likely in the long run, whatever the rule.
+4. WHEN a rule is given THEN the result SHALL also hold the comparison without it, and the sentence SHALL say when the rule accounts for a pattern or had hidden one, and when the two shares are too close to tell.
+5. IF a recorded membership breaks the rule, the rule forbids nothing, or no permitted rearrangement is found THEN the server SHALL refuse and say why.
+6. IF a rule column is given without the mode column and the mode to keep THEN the server SHALL refuse.
+7. The result SHALL count the recorded memberships that every shuffle under the rule kept, and a note SHALL say so when there are any.
+
+### Requirement 8: Divided is not the same as correctly divided [R8]
+**User Story:** As a researcher, I want to be told that a network more divided than chance can still
+be divided wrongly by the algorithm, so that I do not name groups that are not there.
+
+#### Acceptance Criteria
+1. WHEN modularity is above what chance produces THEN the sentence SHALL say this does not show that the groups found are right, and name `gephi_community_stability`.

@@ -204,3 +204,45 @@ the projection with projections of shuffled memberships.
 - **Prior work.** Newman, Strogatz and Watts (2001) show that a projection's clustering follows
   from its memberships; Robins and Alexander (2004) and Opsahl (2013) define clustering on the
   two-mode network itself, which this does not compute.
+
+## Rules about who could belong to what [R7]
+
+`rule_column` names a column both kinds of node carry. It has a nodes request of its own, because
+`_column_value` can tell a value's column only when one was asked for; the two reads must name the
+same nodes. `chance.membership_rule` turns the values into a test on one node and one partner.
+
+`_PermittedWalk` takes one membership out, so its node is loose and its partner has a gap. The loose
+node picks one of the partners it could belong to and takes the place of a member there, who is then
+loose, until one of them picks the partner with the gap. Plain swaps are not enough: they can leave
+the permitted tables cut off from each other. Trades of k memberships picked at random reach
+everything in theory, but long ones are almost never picked. On a roster where each crew may work its
+own site or the next, that version stayed at the recorded table and put the pattern down to the rule.
+
+Uniform: weigh a finished table by its number of memberships m, and an unfinished one by A, the number
+of partners its loose node could belong to. Taking a membership out has probability 1/m and filling
+the gap 1/A, so both flows are 1. A step to a partner of size s has probability 1/(A s) and its
+reverse 1/(A' s), so both flows are 1/s. Every finished table therefore has the same weight. A walk
+past its limit is undone; its reverse has the same length, so this favours nothing. Reach: two tables
+with the same counts differ by closed trails that alternate between them, and a walk can follow each
+one within the limit. The number of walks is fixed beforehand, because stopping by steps taken would
+favour the tables long walks lead to.
+
+What is proved, for every size (`formal/GephiModel/Walk.lean`): counts kept, nothing repeated, the
+rule obeyed, every step can be taken back. What is checked on the shipped code, for the 130 rules with
+up to three forbidden places on a 3 by 3 table: the weights balance every step exactly (one shape of
+table for each size up to three memberships), and every permitted table is drawn (every shape up to
+four). TLA+ adds nothing here: the tool only reads, behind the read gate already modelled.
+
+The run without the rule comes first and draws what a run without `rule_column` draws from the same
+seed. The result carries both, because the question is which rule is enough to explain the pattern.
+The walks before the first shuffle move about 20 memberships for each recorded one, and 2 between
+shuffles. When the two shares fall on different sides of 0.05 but differ by less than twice their
+standard error, the sentence says they are too close to tell apart.
+
+Not covered: a rule about time. It has to be stated as a limit when it applies.
+
+## Divided is not correctly divided [R8]
+
+In planted networks that this comparison calls divided, Louvain's groups can still be nearly
+unrelated to the planted ones. Low `gephi_community_stability` separated those cases, so the
+sentence names that tool whenever modularity is above chance.

@@ -29,3 +29,7 @@ import GephiModel
 #print axioms GephiModel.match_in_range
 #print axioms GephiModel.exact_wins
 #print axioms GephiModel.no_match_iff
+#print axioms GephiModel.takeOut_sound
+#print axioms GephiModel.displace_sound
+#print axioms GephiModel.closed_table_sound
+#print axioms GephiModel.displace_undone
