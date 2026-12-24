@@ -53,6 +53,54 @@ def split_modes(graph: Graph, column: str) -> tuple[list[str], list[str]]:
     return left, right
 
 
+def memberships(graph: Graph, column: str, keep: str
+                ) -> tuple[list[str], list[tuple[str, str]], int, int]:
+    """The nodes of the mode to keep; each (kept node, partner) pair once; and how many edges are
+    no membership, because they join two nodes of one mode or touch a node with no value in
+    `column`. Such a node is in neither mode: it is not a partner two kept nodes can share, and a
+    tie to it is not a tie inside a mode."""
+    column = resolve_column_key(graph, column)
+    left, right = split_modes(graph, column)
+    modes = {}
+    for node in graph.get("nodes", []):
+        modes[node["key"]] = column_value(node.get("attributes"), column)
+
+    kept = [k for k in (left + right) if str(modes.get(k)) == str(keep)]
+    if not kept:
+        raise ValueError(
+            f"No node has {column}={keep!r}. Present values: "
+            f"{sorted({str(v) for v in modes.values() if v is not None})}.")
+
+    wanted = set(kept)
+    pairs: dict[tuple[str, str], None] = {}
+    within = unplaced = 0
+    for edge in graph.get("edges", []):
+        s, t = edge["source"], edge["target"]
+        if modes.get(s) is None or modes.get(t) is None:
+            unplaced += 1
+        elif modes.get(s) == modes.get(t):
+            within += 1
+        else:
+            pairs[(s, t) if s in wanted else (t, s)] = None
+    return kept, list(pairs), within, unplaced
+
+
+def set_aside_notes(within: int, unplaced: int, column: str) -> list[str]:
+    """What `memberships` left out, in words."""
+    notes = []
+    if within:
+        notes.append(
+            f"{within} edge(s) join two nodes of the same mode, so this graph is not bipartite. "
+            "Those edges were ignored in the projection; check the mode column before relying on "
+            "the result.")
+    if unplaced:
+        notes.append(
+            f"{unplaced} edge(s) touch a node with no value in {column!r}. A node in neither "
+            "mode is not a partner two nodes can share, so those edges were ignored in the "
+            "projection; fill in the column to count them.")
+    return notes
+
+
 WEIGHTINGS = ("shared", "jaccard", "newman")
 
 
@@ -70,32 +118,10 @@ def project_bipartite(graph: Graph, column: str, keep: str,
     if weighting not in WEIGHTINGS:
         raise ValueError(f"Unknown weighting {weighting!r}; use one of {', '.join(WEIGHTINGS)}.")
     column = resolve_column_key(graph, column)
-    left, right = split_modes(graph, column)
-    modes = {}
-    for node in graph.get("nodes", []):
-        modes[node["key"]] = column_value(node.get("attributes"), column)
-
-    kept = [k for k in (left + right) if str(modes.get(k)) == str(keep)]
-    if not kept:
-        raise ValueError(
-            f"No node has {column}={keep!r}. Present values: "
-            f"{sorted({str(v) for v in modes.values() if v is not None})}.")
-
+    kept, pairs, within, unplaced = memberships(graph, column, keep)
     partners: dict[str, set[str]] = {k: set() for k in kept}
-    within = unplaced = 0
-    for edge in graph.get("edges", []):
-        s, t = edge["source"], edge["target"]
-        if modes.get(s) is None or modes.get(t) is None:
-            # A node with no value in the mode column is in neither mode: it is not a partner
-            # two kept nodes can share, and a tie to it is not a tie inside a mode.
-            unplaced += 1
-            continue
-        if modes.get(s) == modes.get(t):
-            within += 1
-            continue
-        for node, other in ((s, t), (t, s)):
-            if node in partners:
-                partners[node].add(other)
+    for node, other in pairs:
+        partners[node].add(other)
 
     # Each partner's kept nodes, in order. Only two nodes under one partner can be tied, so the
     # pairs are counted partner by partner; comparing every pair of kept nodes took time with
@@ -126,17 +152,7 @@ def project_bipartite(graph: Graph, column: str, keep: str,
         "within_mode_edges": within,
         "edges_without_mode": unplaced,
     }
-    warnings = []
-    if within:
-        warnings.append(
-            f"{within} edge(s) join two nodes of the same mode, so this graph is not bipartite. "
-            "Those edges were ignored in the projection; check the mode column before relying on "
-            "the result.")
-    if unplaced:
-        warnings.append(
-            f"{unplaced} edge(s) touch a node with no value in {column!r}. A node in neither "
-            "mode is not a partner two nodes can share, so those edges were ignored in the "
-            "projection; fill in the column to count them.")
+    warnings = set_aside_notes(within, unplaced, column)
     if warnings:
         result["warning"] = " ".join(warnings)
     return result

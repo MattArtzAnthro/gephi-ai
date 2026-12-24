@@ -1,8 +1,8 @@
 # Implementation Plan
 
 ## Progress Summary
-- **Total Tasks**: 5
-- **Completed**: 5
+- **Total Tasks**: 6
+- **Completed**: 6
 - **Remaining**: 0
 - **Progress**: 100%
 
@@ -44,3 +44,10 @@ _Completed tasks are ticked in place below._
   - Test first: tests/test_chance_tools.py::test_r5_4_the_claim_verifier_routes_group_and_cluster_claims_here (fails: not documented yet)
   - Agent tool list and prose, Codex verify-claim skill, both claim-verification and tool-reference copies, counts, CHANGELOG
   - Requirements: [R5.4], [R5.5]
+
+### Phase 3: Two-mode data
+
+- [x] 6. `chance.shared_structure` and the `mode_column` and `keep` arguments
+  - Test first: tests/test_chance_two_mode.py::test_r6_1_one_big_event_is_not_more_clustered_than_chance (fails: no function yet)
+  - Membership shuffles from the directed swap chain, the sentence, the refusals, the note on a projection
+  - Requirements: [R6.1], [R6.2], [R6.3], [R6.4], [R6.5], [R6.6], [R6.7]

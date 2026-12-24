@@ -664,7 +664,30 @@ def _ends(edge: dict) -> frozenset[str]:
     return frozenset((edge["source"], edge["target"]))
 
 
-def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
+def _spanning_forest(pair_weight: Counter[frozenset[str]]) -> set[frozenset[str]]:
+    """The strongest ties that join every connected pair of nodes without closing a loop: a
+    maximum spanning forest (Kruskal). Equal weights are taken in the order of the node ids, so
+    the order the edges arrive in does not choose the forest."""
+    parent: dict[str, str] = {}
+
+    def root(node: str) -> str:
+        parent.setdefault(node, node)
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    forest = set()
+    for pair in sorted(pair_weight, key=lambda p: (-pair_weight[p], sorted(p))):
+        if len(pair) == 2:
+            a, b = (root(node) for node in sorted(pair))
+            if a != b:
+                parent[a] = b
+                forest.add(pair)
+    return forest
+
+
+def extract_backbone(edges: list[dict], alpha: float = 0.05, connected: bool = False) -> dict:
     """Prune a weighted graph to its statistically significant backbone.
 
     Implements the disparity filter (Serrano, Boguna, and Vespignani 2009): a
@@ -704,8 +727,13 @@ def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
     only decides which edges survive; drop now-unconnected nodes yourself if
     the caller wants a strictly cleaner node list.
 
+    connected: also keep a maximum spanning forest, the strongest ties that hold each component
+    together. The filter alone leaves a node whose ties are about equal with none, since none
+    stands out. With the forest, no node loses its last tie and no component splits.
+
     Returns {"edges": [...] (surviving edges, same shape as input),
-    "stats": {"edges_kept", "edges_removed", "alpha"}}.
+    "stats": {"edges_kept", "edges_removed", "alpha", "nodes_without_ties" (nodes that had a tie
+    and lost every one), "edges_kept_to_connect" (with `connected`: ties only the forest kept)}}.
     """
     pair_weight: Counter[frozenset[str]] = Counter()
     for e in edges:
@@ -728,13 +756,19 @@ def extract_backbone(edges: list[dict], alpha: float = 0.05) -> dict:
 
     significant = {pair for pair, w in pair_weight.items()
                    if min(_alpha(node, w) for node in pair) <= alpha}
-    kept = [e for e in edges if _ends(e) in significant]
+    joining = _spanning_forest(pair_weight) - significant if connected else set()
+    kept = [e for e in edges if _ends(e) in significant or _ends(e) in joining]
+    tied = {node for pair in significant | joining for node in pair}
+    stats: dict[str, Any] = {
+        "edges_kept": len(kept),
+        "edges_removed": len(edges) - len(kept),
+        "alpha": alpha,
+        "nodes_without_ties": len(contacts.keys() - tied),
+    }
+    if connected:
+        stats["edges_kept_to_connect"] = len(joining)
 
     return {
         "edges": kept,
-        "stats": {
-            "edges_kept": len(kept),
-            "edges_removed": len(edges) - len(kept),
-            "alpha": alpha,
-        },
+        "stats": stats,
     }

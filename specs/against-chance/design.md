@@ -187,3 +187,20 @@ endpoints. The spec marker is `Spec: specs/against-chance`.
 
 No user-facing surface beyond the tool result, so no browser or app verification is needed. A live
 run in a second Gephi checks both tools against the real plugin before release.
+
+## Two-mode data [R6]
+
+`gephi_compare_to_random(mode_column=..., keep=...)` reads the two-mode graph, takes its
+memberships with `bipartite.memberships` (the same reading `project_bipartite` uses), and compares
+the projection with projections of shuffled memberships.
+
+- **The chain is the directed one.** A membership is a tie from node to partner. Trading the heads
+  of two such ties keeps every node's number of memberships and every partner's size, so no second
+  algorithm is needed. Each end carries its side, so a name used on both sides stays two nodes.
+- **The limit counts the ties a projection could hold**, the sum of k(k-1)/2 over partners. A
+  shuffle can hold more ties than the observed projection and never more than this.
+- **Why not rewire the projection.** On 31 real two-mode networks, rewiring found every one more
+  clustered than chance at 0.05; shuffled memberships agreed on 15.
+- **Prior work.** Newman, Strogatz and Watts (2001) show that a projection's clustering follows
+  from its memberships; Robins and Alexander (2004) and Opsahl (2013) define clustering on the
+  two-mode network itself, which this does not compute.

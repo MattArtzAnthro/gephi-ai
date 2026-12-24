@@ -45,7 +45,14 @@ import chance
 import gephi_mcp_viewer
 import text_network
 import web_map
-from bipartite import bipartite_positions, column_value, project_bipartite, split_modes
+from bipartite import (
+    bipartite_positions,
+    column_value,
+    memberships,
+    project_bipartite,
+    set_aside_notes,
+    split_modes,
+)
 from community_stability import consensus
 from edge_sensitivity import SensitivityError
 from edge_sensitivity import run as edge_sensitivity_run
@@ -4427,7 +4434,8 @@ def _pairs_to_remove(edges: list[dict[str, Any]],
 
 
 @_tool(name="gephi_extract_backbone")
-async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) -> str:
+async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000,
+                                 connected: bool = False) -> str:
     """Prune the current graph to its statistically significant backbone.
 
     Removes edges using the disparity filter (Serrano, Boguna, and
@@ -4453,6 +4461,11 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
     backbone); 0.05 and 0.01 are the values most commonly used in the
     disparity-filter literature. max_edges: safety cap on how many edges this
     will fetch/prune in one call; raise it deliberately rather than by default.
+    connected: also keep the strongest ties that hold each component together (a maximum
+    spanning forest). The filter alone leaves a node whose ties are about equal with none; on
+    most real weighted networks that is more than a tenth of the nodes, and
+    stats.nodes_without_ties counts them. Use it when the map must still show every node in its
+    place, and say that ties were kept to connect, not because they stood out.
     A graph with more edges than max_edges is refused, not pruned in part: each
     tie is judged against the whole weight on its two nodes. Weights must be
     zero or more; a negative weight is refused. Direction is ignored (the
@@ -4485,7 +4498,7 @@ async def gephi_extract_backbone(alpha: float = 0.05, max_edges: int = 20000) ->
                                  "node's total, which needs weights of zero or more. Nothing was "
                                  "removed."})
 
-    backbone = text_network.extract_backbone(edges, alpha=alpha)
+    backbone = text_network.extract_backbone(edges, alpha=alpha, connected=connected)
     pairs = _pairs_to_remove(edges, backbone["edges"])
 
     # Snapshot after the (read-only) fetch + computation, right before pruning —
@@ -4750,7 +4763,12 @@ async def gephi_bipartite_projection(mode_column: str, keep: str,
                                                   "weight": e["weight"], "directed": False}
                                                  for e in projected["edges"]]})
     result = {"success": True, "nodes": len(projected["nodes"]),
-              "edges": len(projected["edges"]), "kept_mode": keep, "weighting": weighting}
+              "edges": len(projected["edges"]), "kept_mode": keep, "weighting": weighting,
+              "note": "Sharing one event ties everyone at it, so this projection is clustered by "
+                      "construction. To ask whether it is more clustered than chance, go back to "
+                      "the two-mode workspace and run gephi_compare_to_random with "
+                      f"mode_column={mode_column!r} and keep={keep!r}; run on the projection, it "
+                      "answers a different question."}
     if projected.get("warning"):
         result["warning"] = projected["warning"]
         result["within_mode_edges"] = projected["within_mode_edges"]
@@ -5028,6 +5046,10 @@ SENSITIVITY_MAX_EDGES = 200_000
 CHANCE_MAX_EDGES = 200_000
 STRUCTURE_MAX_EDGES = 20_000
 
+#: Ties a projection could hold when its memberships are shuffled. A projection of 54,000
+#: possible ties takes about 25 seconds for 100 shuffles.
+PROJECTION_MAX_TIES = 60_000
+
 
 async def _read_whole_graph(columns: str, max_edges: int, too_many: str
                             ) -> dict[str, Any]:
@@ -5224,9 +5246,42 @@ async def gephi_group_mixing(column: str, numeric: bool = False,
     return fmt(result)
 
 
+async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed: int | None
+                              ) -> str:
+    """gephi_compare_to_random for two-mode data: the projection against shuffled memberships."""
+    read = await _read_whole_graph(mode_column, CHANCE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
+    if not read.get("success"):
+        return fmt(read)
+    graph = {"nodes": [{"key": str(n["id"]),
+                        "attributes": {mode_column: _column_value(n, mode_column)}}
+                       for n in read["nodes"]],
+             "edges": [{"source": str(e["source"]), "target": str(e["target"])}
+                       for e in read["edges"]]}
+    try:
+        kept, pairs, within, unplaced = memberships(graph, mode_column, keep)
+        most = chance.most_shared_ties(pairs)
+        if most > PROJECTION_MAX_TIES:
+            raise ValueError(
+                f"The projection could hold {most:,} ties; this comparison handles up to "
+                f"{PROJECTION_MAX_TIES:,}. A few very large events make most of them: leave those "
+                "out, in a copy of the workspace, and say so.")
+        result = await asyncio.to_thread(chance.shared_structure, kept, pairs,
+                                         rewirings=rewirings, seed=seed)
+    except ValueError as refused:
+        return fmt({"success": False, "error": str(refused)})
+    result = {"success": True, "mode_column": mode_column, "kept_mode": keep, **result,
+              "notes": set_aside_notes(within, unplaced, mode_column)}
+    result["sentence"] = chance.sentence(result)
+    LEDGER.record("random_comparison", mode_column=mode_column, kept_mode=keep,
+                  rewirings=rewirings, seed=result["seed"],
+                  shares={k: v["share"] for k, v in result["chance"].items()})
+    return fmt(result)
+
+
 @_tool(name="gephi_compare_to_random")
 async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
-                                  seed: int | None = None) -> str:
+                                  seed: int | None = None, mode_column: str | None = None,
+                                  keep: str | None = None) -> str:
     """Is the graph more clustered, or more divided into groups, than its degrees alone make it?
 
     Read-only. A graph with a few hubs shows clustering and communities whatever made its ties.
@@ -5240,10 +5295,19 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
 
     seed: repeats a run exactly; when omitted one is drawn and returned.
 
+    mode_column and keep: for two-mode data (people and the events they attended), or a claim
+    about a projection made from it. Run it in the two-mode workspace, not on the projection.
+    Everyone at one event is tied to everyone else there, so a projection looks clustered
+    whoever attended, and rewiring its ties reports that as a finding. With these two arguments,
+    named as for gephi_bipartite_projection, the projection's clustering and modularity are
+    compared with projections of shuffled memberships: every person keeps their number of events
+    and every event its size.
+
     The share is the fraction of rewired graphs scoring at least the observed value, (k + 1) /
     (n + 1), never 0. Above 0.05 the sentence says the value is within what rewiring produces.
     Refuses graphs over 20,000 edges (100 rewirings of 10,000 edges take about half a minute),
-    and graphs too small or too dense to rewire.
+    and graphs too small or too dense to rewire; for two-mode data the limit is
+    60,000 ties the projection could hold.
 
     Returns {success, graph, observed, chance, rewirings, swaps, seed, set_aside, notes,
     sentence}. Each chance entry is {observed, mean, low, high, share, compared}, compared
@@ -5254,6 +5318,12 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
         chance.check_range("rewirings", rewirings, chance.REWIRINGS_RANGE)
     except chance.ChanceError as refused:
         return fmt({"success": False, "error": str(refused)})
+    if (mode_column is None) != (keep is None):
+        return fmt({"success": False,
+                    "error": "mode_column and keep go together: the column that separates the two "
+                             "kinds of node, and the kind whose shared ties are measured."})
+    if mode_column is not None and keep is not None:
+        return await _compare_projection(mode_column, keep, rewirings, seed)
     read = await _read_whole_graph("label", STRUCTURE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
     if not read.get("success"):
         return fmt(read)

@@ -9,6 +9,10 @@ Two comparisons, both from a graph read once from Gephi:
 - Structure. Average clustering and Louvain modularity are compared with graphs rewired so that
   every node keeps its degree, because a graph with a few hubs shows clustering and communities
   whatever made its ties.
+- Two-mode structure. The same two measures of a projection (people tied by the events they
+  shared), compared with projections of shuffled memberships. Everyone at one event is tied to
+  everyone else there, so a projection is clustered before anyone has chosen anyone, and
+  rewiring its ties would call that a finding (Newman, Strogatz and Watts 2001).
 
 Each comparison gives the observed value, the mean and the middle 95% of the chance values, and
 the share of chance values at least as extreme, (k + 1) / (n + 1), which is never 0.
@@ -20,6 +24,7 @@ import math
 import random
 import secrets
 from collections.abc import Callable, Iterator
+from itertools import combinations
 from typing import Any
 
 import networkx as nx
@@ -777,6 +782,77 @@ def structure(g: nx.Graph, *, rewirings: int, seed: int | None) -> dict[str, Any
     }
 
 
+_UNSHUFFLABLE = ("These memberships cannot be shuffled while keeping how many each node has (too "
+                 "few of them, or no two that can be swapped), so there is no comparison to make.")
+
+
+def shuffled_memberships(pairs: list[tuple[str, str]], count: int, seed: int | random.Random
+                         ) -> Iterator[list[tuple[str, str]]]:
+    """`count` shuffles of who belongs to what: every node keeps its number of memberships,
+    every partner its number of members, and no membership is repeated.
+
+    The chain of `rewired` for directed ties, node to partner: a swap trades the partners of two
+    memberships. Each end carries its side, so one name used on both sides stays two things.
+    """
+    g = nx.DiGraph()
+    g.add_edges_from(((0, node), (1, partner)) for node, partner in pairs)
+    try:
+        for chain in _rewirings(g, count, seed):
+            yield [(chain.nodes[a][1], chain.nodes[b][1]) for a, b in chain.ties]
+    except ChanceError:
+        raise ChanceError(_UNSHUFFLABLE) from None
+
+
+def shared_ties(kept: list[str], pairs: list[tuple[str, str]]) -> nx.Graph:
+    """The projection: `kept` nodes, tied when they share a partner."""
+    g = nx.Graph()
+    g.add_nodes_from(kept)
+    members: dict[str, list[str]] = {}
+    for node, partner in pairs:
+        members.setdefault(partner, []).append(node)
+    for present in members.values():
+        g.add_edges_from(combinations(present, 2))
+    return g
+
+
+def most_shared_ties(pairs: list[tuple[str, str]]) -> int:
+    """The most ties a projection of these memberships can hold, however they are shuffled:
+    every pair at every partner, none of them met twice."""
+    sizes: dict[str, int] = {}
+    for _, partner in pairs:
+        sizes[partner] = sizes.get(partner, 0) + 1
+    return sum(k * (k - 1) // 2 for k in sizes.values())
+
+
+def shared_structure(kept: list[str], pairs: list[tuple[str, str]], *, rewirings: int,
+                     seed: int | None) -> dict[str, Any]:
+    """Average clustering and Louvain modularity of a projection, against projections of
+    shuffled memberships. The share counts shuffles scoring at least the observed value."""
+    check_range("rewirings", rewirings, REWIRINGS_RANGE)
+    seed = draw_seed(seed)
+    rng = random.Random(seed)
+    g = shared_ties(kept, pairs)
+    observed = {"clustering": _clustering(g), "modularity": _modularity(g, rng)}
+    clustering, modularity = [], []
+    for drawn in shuffled_memberships(pairs, rewirings, rng):
+        h = shared_ties(kept, drawn)
+        clustering.append(_clustering(h))
+        modularity.append(_modularity(h, rng))
+    return {
+        "graph": {"nodes": g.number_of_nodes(), "ties": g.number_of_edges(), "directed": False},
+        "memberships": len(pairs),
+        "observed": observed,
+        "chance": {
+            "clustering": entry(observed["clustering"], np.array(clustering), two_sided=False),
+            "modularity": entry(observed["modularity"], np.array(modularity), two_sided=False),
+        },
+        "rewirings": rewirings,
+        "swaps": {"burn_in": BURN_IN_PER_EDGE * len(pairs),
+                  "between": BETWEEN_PER_EDGE * len(pairs)},
+        "seed": seed,
+    }
+
+
 # ─── The sentence ─────────────────────────────────────────────────────────────
 
 #: Above this share, a pattern is reported as within what chance produces.
@@ -803,7 +879,13 @@ def sentence(result: dict[str, Any]) -> str:
 
     A share above 0.05 is reported as within what chance produces, and never as a difference.
     """
-    if "rewirings" in result:
+    if "memberships" in result:
+        n = result["rewirings"]
+        how = (f"in {n:,} projections with the memberships shuffled, each node keeping its number "
+               "and each partner its size")
+        nothing = "within what shuffled memberships produce"
+        extreme = "as high"
+    elif "rewirings" in result:
         n = result["rewirings"]
         how = f"in {n:,} rewired graphs that keep every node's degree"
         nothing = "within what rewiring that keeps every degree produces"

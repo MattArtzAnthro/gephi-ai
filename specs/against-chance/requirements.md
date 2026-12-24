@@ -79,3 +79,17 @@ record of the test, so that the finding is stated with its comparison and can be
 3. WHEN a comparison completes THEN the session receipt SHALL record the test, its column, the number of shuffles or rewirings, the seed, and the reported share.
 4. The claim-verifier agent and both copies of `claim-verification.md` SHALL route claims that groups keep to themselves, and claims about clustering or communities, to this comparison.
 5. The tool SHALL appear in both copies of `tool-reference.md` with each of its parameters.
+
+### Requirement 6: Two-mode data against shuffled memberships [R6]
+**User Story:** As a researcher who projected people from the events they attended, I want the
+comparison to shuffle who attended what, so that I do not report clustering that any projection
+shows: everyone at one event is tied to everyone else there, which closes triangles by itself.
+
+#### Acceptance Criteria
+1. WHEN the user names a mode column and the mode to keep THEN the server SHALL compare the projection's average clustering and modularity with projections of shuffled memberships.
+2. Every shuffle SHALL keep the number of partners of each kept node and the number of kept nodes of each partner, and SHALL NOT repeat a membership.
+3. WHEN a two-mode comparison completes THEN the sentence SHALL say that memberships were shuffled, and SHALL NOT say that ties were rewired.
+4. IF only one of the mode column and the mode to keep is given, or the column does not hold two modes THEN the server SHALL refuse and say why.
+5. IF the projection could hold more ties than the comparison's limit THEN the server SHALL refuse and state the limit.
+6. WHEN a projection is made THEN its result SHALL say that the comparison belongs to the two-mode workspace, and how to run it.
+7. WHEN the user gives a seed THEN the server SHALL return identical results for the same graph and seed.

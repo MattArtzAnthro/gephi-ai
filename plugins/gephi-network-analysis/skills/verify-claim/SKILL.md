@@ -51,7 +51,9 @@ before choosing the method.
      modularity, then `gephi_community_stability`; a group that does not stay
      together across runs is not a tight cluster. For "the network is clustered"
      or "it splits into communities", call `gephi_compare_to_random`: hubs alone
-     produce both, so the claim needs a share at or below 0.05;
+     produce both, so the claim needs a share at or below 0.05. If the ties come
+     from shared events or papers, run it in the two-mode workspace with
+     `mode_column` and `keep`: shared events alone make a projection clustered;
    - robustness: call `gephi_whatif`, which edits and deletes a scratch workspace
      while leaving the real graph unchanged. Also remove the next comparable node,
      and credit the effect to X only if it clearly exceeds that comparison;

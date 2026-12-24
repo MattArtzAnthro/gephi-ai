@@ -53,7 +53,9 @@ visible nodes; say so in the caveat. You cannot remove the filter.
      then `gephi_community_stability`; a group that does not stay together across
      runs is not a tight cluster, whatever one run shows. For "the network is
      clustered" or "it splits into communities", `gephi_compare_to_random`: hubs
-     alone produce both, so the claim needs a share at or below 0.05
+     alone produce both, so the claim needs a share at or below 0.05. If the ties
+     come from shared events or papers, run it in the two-mode workspace with
+     `mode_column` and `keep`: shared events alone make a projection clustered
    - robustness ("survives losing X"): `gephi_whatif` removing X (it uses a
      scratch copy, so the real graph is untouched); also remove the next
      comparable node, and credit the effect to X only if it clearly exceeds that

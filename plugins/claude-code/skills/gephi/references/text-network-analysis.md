@@ -259,6 +259,11 @@ distribution, and recompute modularity and betweenness afterwards if the
 analysis depends on them. The backbone deletes edges with an undo snapshot;
 `gephi_undo` restores them (one level).
 
+**Check how many nodes it stranded.** A node whose ties are about equal has none that
+stands out, so the filter can leave it with no tie; `stats.nodes_without_ties` counts them.
+`connected=true` also keeps the strongest ties that hold each component together, so every
+node stays in its place on the map.
+
 **Sweep alpha; do not trust 0.05 by default.** The common values in the
 disparity-filter literature (0.05 to 0.1) suit networks where one or two edges
 dominate each node's total weight (airport traffic, citations). Word

@@ -57,11 +57,13 @@ def k4():
 def test_the_backbone_keeps_a_tie_exactly_when_its_alpha_clears_the_threshold():
     just_above = tn.extract_backbone(k4(), alpha=0.03)
     assert [(e["source"], e["target"]) for e in just_above["edges"]] == [("a", "b")]
-    assert just_above["stats"] == {"edges_kept": 1, "edges_removed": 5, "alpha": 0.03}
+    assert just_above["stats"] == {"edges_kept": 1, "edges_removed": 5, "alpha": 0.03,
+                                   "nodes_without_ties": 2}
 
     just_below = tn.extract_backbone(k4(), alpha=0.027)
     assert just_below["edges"] == []
-    assert just_below["stats"] == {"edges_kept": 0, "edges_removed": 6, "alpha": 0.027}
+    assert just_below["stats"] == {"edges_kept": 0, "edges_removed": 6, "alpha": 0.027,
+                                   "nodes_without_ties": 4}
 
 
 def test_the_backbone_threshold_is_five_percent_unless_stated():

@@ -4,6 +4,26 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+### Added
+- **`gephi_compare_to_random` tests two-mode data properly.** Everyone at one event is tied to
+  everyone else there, so a projection (people by shared events, authors by shared papers) is
+  clustered whoever attended. Rewiring its ties reported that as a finding. With `mode_column` and
+  `keep`, run in the two-mode workspace, the projection is compared with projections of shuffled
+  memberships instead: every person keeps their number of events and every event its size. On 31
+  real two-mode networks the two comparisons disagreed about clustering on 16.
+- **`gephi_extract_backbone` can keep the network in one piece.** `connected=true` also keeps the
+  strongest ties that hold each component together, so no node loses its last tie.
+  `stats.nodes_without_ties` now says how many nodes the filter left with none.
+
+### Changed
+- `gephi_bipartite_projection` returns a `note` saying where to run the comparison with chance.
+
+### Tests
+- Laws that must hold whatever the network: renaming the nodes, reordering the rows or changing the
+  unit of weight does not change a projection, a backbone, brokerage or a comparison of groupings.
+
 ## Java plugin 1.9.2 / MCP server 1.27.1 / workflow packages 1.26.1
 
 ### Fixed

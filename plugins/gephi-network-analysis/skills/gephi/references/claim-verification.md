@@ -29,6 +29,7 @@ number.** Do not narrate a verdict before the measurement has run.
 | "these accounts form a natural cluster" | `gephi_visual_qa` with `partition_column` set to the proposed grouping | the partition verdict |
 | "these groups keep to themselves" / "people tie mostly within their own group" | `gephi_group_mixing(column)` on the group column | the E-I index and assortativity against shuffled labels: `share` at or below 0.05, or the value is within what group sizes alone produce |
 | "this network is tightly clustered" / "it divides into communities" | `gephi_compare_to_random()` | clustering and modularity against rewired graphs that keep every degree, with their `share` |
+| the same, of people tied by shared events, authors by shared papers, or any projection | `gephi_compare_to_random(mode_column=..., keep=...)` in the two-mode workspace | the same measures against shuffled memberships; run on the projection itself, the tool reports the events as a finding |
 
 The measurement tools already exist; the work is picking the right one and
 reading its number honestly. `gephi_compare_nodes` and `gephi_whatif` are the
@@ -146,6 +147,12 @@ person's graph is never changed:
 
 If any pair still finds a path, the claim is refuted; give the path. If none
 does, the claim holds for the pairs checked; name how many were checked.
+
+**Ranking groups.** To say which group is most central, add up its members'
+PageRank. Do not collapse each group to one node and run PageRank on the result:
+the collapsed network gives a one-person group the same starting share as a large
+one. On 68 real networks the two rankings disagreed on 38, about the first
+place or much of the order.
 
 ## Report confirmed, refuted, or cannot tell, with the number
 
