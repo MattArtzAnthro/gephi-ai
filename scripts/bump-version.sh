@@ -154,7 +154,7 @@ if [ -n "$NBM_FILE" ]; then
   check "latest.json nbm_sha256" "$LJ_SHA" "$(sha256_of "$NBM_FILE")"
 elif [ -z "$LJ_SHA" ]; then
   echo "  WARNING latest.json has no nbm_sha256: build the .nbm, then run  scripts/bump-version.sh --nbm-file gephi-ai-$J.nbm"
-elif ! printf '%s' "$LJ_SHA" | grep -qE '^[0-9a-f]{64}$'; then
+elif ! grep -qE '^[0-9a-f]{64}$' <<<"$LJ_SHA"; then
   echo "  MISMATCH latest.json nbm_sha256 is not a 64-digit hex digest"; fail=1
 fi
 check "SKILL plugin minimum" "$(grep -oE 'Gephi AI Plugin \([0-9.]+\+\)' plugins/claude-code/skills/gephi/SKILL.md | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" "$J"

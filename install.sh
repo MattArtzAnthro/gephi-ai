@@ -100,7 +100,7 @@ output_has() {
   local pat=$1 out
   shift
   out=$("$@" 2>&1) || true
-  printf '%s\n' "$out" | grep -qE -- "$pat"
+  grep -qE -- "$pat" <<<"$out"
 }
 
 # ver_ge A B: true when version A >= B. A pre-release suffix ("0.11.3-rc") is
@@ -618,7 +618,7 @@ check_server() { # check_server SPEC
   req='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"installer","version":"1.0"}}}'
   has perl && t=(perl -e 'alarm shift; exec @ARGV' 300)
   out=$(printf '%s\n' "$req" | ${t[@]+"${t[@]}"} "$UVX" --quiet --from "$1" gephi-ai 2>"$err") || true
-  if printf '%s' "$out" | grep -q '"serverInfo"'; then
+  if grep -q '"serverInfo"' <<<"$out"; then
     ok "The Gephi AI server ($1) starts and answers"
   else
     warn "The Gephi AI server ($1) did not answer. Its last messages:"
@@ -692,11 +692,11 @@ setup_gemini() {
   head_ "Gemini CLI"
   local list
   list=$(gemini mcp list 2>/dev/null || true)
-  if printf '%s' "$list" | grep -q "gephi-mcp"; then
+  if grep -q "gephi-mcp" <<<"$list"; then
     warn "Found the old 'gephi-mcp' registration; replacing it with 'gephi-ai'"
     run gemini mcp remove -s user gephi-mcp || true
   fi
-  if printf '%s' "$list" | grep -q "gephi-ai"; then
+  if grep -q "gephi-ai" <<<"$list"; then
     ok "Gemini CLI already has gephi-ai"
   else
     run gemini mcp add -s user gephi-ai "$UVX" "gephi-ai@$SERVER_VER"

@@ -18,7 +18,7 @@ tests='^(gephi-ai-plugin/src/test/|mcp-server/tests/|plugins/[^/]+/tests/)'
 warned=0
 while read -r sha subject; do
   [ -n "$sha" ] || continue
-  if ! git diff-tree --no-commit-id --name-only -r "$sha" | grep -Eq "$tests"; then
+  if ! grep -Eq "$tests" <<<"$(git diff-tree --no-commit-id --name-only -r "$sha")"; then
     msg="fix commit ${sha:0:7} changes no test: $subject"
     if [ -n "${GITHUB_ACTIONS:-}" ]; then
       echo "::warning title=Fix without a test::$msg"
