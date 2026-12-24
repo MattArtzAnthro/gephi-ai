@@ -4,7 +4,7 @@ Notable changes to **gephi-ai**. Versions apply across the Gephi plugin
 (`gephi-ai-plugin/`), the MCP server (`mcp-server/`), and the Claude/Codex workflow
 packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## MCP server 1.28.0 / workflow packages 1.27.0
 
 ### Added
 - **`gephi_compare_to_random` tests two-mode data properly.** Everyone at one event is tied to
@@ -19,6 +19,10 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
   column, and the result gives the comparison with the rule and without it. On 22 real networks
   with rules of this kind, the verdict on clustering or modularity changed on 9, and on one more the
   rule left nothing to shuffle.
+- **The rule can be about time.** `time_column` and `time_rule` place a node only with a partner that
+  is no later (`not_later`), no earlier (`not_earlier`) or present at the same time (`overlap`). A
+  time is a year, a month, a day or a range such as `1990/2005`. It works alone or with
+  `rule_column`.
 - **`gephi_extract_backbone` can keep the network in one piece.** `connected=true` also keeps the
   strongest ties that hold each component together, so no node loses its last tie.
   `stats.nodes_without_ties` now says how many nodes the filter left with none.
@@ -29,6 +33,7 @@ packages. Format follows [Keep a Changelog](https://keepachangelog.com).
 - `gephi_bipartite_projection` returns a `note` saying where to run the comparison with chance.
 
 ### Tests
+- The live workflow test checks both kinds of rule against the values Gephi returns.
 - Laws that must hold whatever the network: renaming the nodes, reordering the rows or changing the
   unit of weight does not change a projection, a backbone, brokerage or a comparison of groupings.
 - `formal/GephiModel/Walk.lean` proves that shuffling under a rule keeps every count, repeats

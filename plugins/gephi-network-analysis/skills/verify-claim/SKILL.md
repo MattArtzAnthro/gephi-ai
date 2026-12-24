@@ -54,8 +54,8 @@ before choosing the method.
      produce both, so the claim needs a share at or below 0.05. If the ties come
      from shared events or papers, run it in the two-mode workspace with
      `mode_column` and `keep`: shared events alone make a projection clustered. If a
-     rule decided who could join what, name it with `rule_column` and report the
-     comparison with and without it;
+     rule decided who could join what, name it with `rule_column` (about
+     time: `time_column` and `time_rule`) and report the comparison with and without it;
    - robustness: call `gephi_whatif`, which edits and deletes a scratch workspace
      while leaving the real graph unchanged. Also remove the next comparable node,
      and credit the effect to X only if it clearly exceeds that comparison;

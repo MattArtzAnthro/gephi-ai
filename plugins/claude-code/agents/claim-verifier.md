@@ -56,8 +56,8 @@ visible nodes; say so in the caveat. You cannot remove the filter.
      alone produce both, so the claim needs a share at or below 0.05. If the ties
      come from shared events or papers, run it in the two-mode workspace with
      `mode_column` and `keep`: shared events alone make a projection clustered.
-     If a rule decided who could join what, name it with `rule_column` and report
-     the comparison with and without it
+     If a rule decided who could join what, name it with `rule_column` (about
+     time: `time_column` and `time_rule`) and report the comparison with and without it
    - robustness ("survives losing X"): `gephi_whatif` removing X (it uses a
      scratch copy, so the real graph is untouched); also remove the next
      comparable node, and credit the effect to X only if it clearly exceeds that

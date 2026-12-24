@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import math
 import random
+import re
 import secrets
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import combinations
 from typing import Any
 
@@ -805,16 +806,89 @@ def rule_values(value: Any) -> frozenset[str]:
     return frozenset(part.strip() for part in str(value).split("|") if part.strip())
 
 
-def membership_rule(values: dict[str, Any], pairs: list[Membership]) -> Allowed:
+Day = tuple[float, int, int]
+Span = tuple[Day, Day]
+
+_DATE = re.compile(r"(-?\d+)(?:-(\d\d)(?:-(\d\d)(?:[T ].*)?)?)?")
+_EVER: Span = ((-math.inf, 1, 1), (math.inf, 12, 31))
+
+#: How a partner's time must stand to the node's, from the first and last day of each.
+TIME_RULES: dict[str, Callable[[Span, Span], bool]] = {
+    "not_later": lambda node, partner: partner[0] <= node[1],
+    "not_earlier": lambda node, partner: partner[1] >= node[0],
+    "overlap": lambda node, partner: partner[0] <= node[1] and partner[1] >= node[0],
+}
+
+
+def _one_date(text: str) -> Span | None:
+    """The first and last day of a year, a month or a day; None when it is not one."""
+    found = _DATE.fullmatch(text)
+    if not found:
+        return None
+    year = int(found[1])
+    month, day = int(found[2] or 1), int(found[3] or 1)
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return None
+    return (year, month, day), (year, int(found[2] or 12), int(found[3] or 31))
+
+
+def time_span(value: Any) -> Span | None:
+    """The first and last day a cell names, or None for a blank one. A range is "start/end", and
+    either end may be left open."""
+    text = "" if value is None else str(value).strip()
+    if isinstance(value, float) and value.is_integer():
+        text = str(int(value))
+    if not text:
+        return None
+    ends = [e.strip() for e in text.split("/")]
+    first = _one_date(ends[0]) if ends[0] else _EVER
+    last = _one_date(ends[-1]) if ends[-1] else _EVER
+    if len(ends) > 2 or not any(ends) or first is None or last is None or first[0] > last[1]:
+        raise ValueError(text)
+    return first[0], last[1]
+
+
+def _time_spans(times: dict[str, Any], ids: Iterable[str]) -> dict[str, Span | None]:
+    spans = {}
+    for n in ids:
+        try:
+            spans[n] = time_span(times.get(n))
+        except ValueError:
+            raise ChanceError(
+                f"The time of {n} cannot be read: {times[n]!r}. Give a year (1998), a month "
+                "(1998-05), a day (1998-05-02), or a range of them (1990/2005).") from None
+    return spans
+
+
+#: Places a rule may list, distinct kinds of node times partners: a few seconds' work.
+RULE_MAX_PLACES = 20_000_000
+
+
+def membership_rule(values: dict[str, Any], pairs: list[Membership], *,
+                    times: dict[str, Any] | None = None, order: str = "overlap") -> Allowed:
     """The partners each node could belong to: those it shares a value with, and any partner when
-    either has none. Refuses a rule the recorded memberships break and one that forbids nothing.
+    either has none. With `times`, the partner's time must also fit the node's as `order`, one of
+    TIME_RULES, says. Refuses a rule the recorded memberships break and one that forbids nothing.
     """
-    nodes = {n: rule_values(values.get(n)) for n, _ in pairs}
-    partners = {p: rule_values(values.get(p)) for _, p in pairs}
-    # Nodes with the same values share one list, so a large graph is not listed node by node.
-    open_to = {held: [p for p, named in partners.items()
-                      if not held or not named or not held.isdisjoint(named)]
-               for held in set(nodes.values())}
+    kept, others = ({pair[side] for pair in pairs} for side in (0, 1))
+    named = {n: rule_values(values.get(n)) for n in kept | others}
+    spans = _time_spans(times or {}, sorted(kept | others))
+    in_time = TIME_RULES[order]
+    nodes = {n: (named[n], spans[n]) for n, _ in pairs}
+    partners = {p: (named[p], spans[p]) for _, p in pairs}
+    if len(set(nodes.values())) * len(partners) > RULE_MAX_PLACES:
+        raise ChanceError("This rule has too many distinct values for this many partners to "
+                          "compare. Use coarser ones, such as years for days.")
+
+    def fits(node: tuple[frozenset[str], Span | None], partner: tuple[frozenset[str], Span | None]
+             ) -> bool:
+        (held, when), (offered, then) = node, partner
+        return ((not held or not offered or not held.isdisjoint(offered))
+                and (when is None or then is None or in_time(when, then)))
+
+    # Nodes of the same kind share one list, so a large graph is not listed node by node.
+    open_to = {node: [p for p, partner in partners.items() if fits(node, partner)]
+               for node in set(nodes.values())}
     allowed = {n: open_to[held] for n, held in nodes.items()}
     within = {held: set(listed) for held, listed in open_to.items()}
     broken = [f"{n} in {p}" for n, p in pairs if p not in within[nodes[n]]]
@@ -826,8 +900,8 @@ def membership_rule(values: dict[str, Any], pairs: list[Membership]) -> Allowed:
             'separated by "|".')
     if all(len(listed) == len(partners) for listed in open_to.values()):
         raise ChanceError("This rule forbids nothing: every node could belong to every partner. "
-                          "Both kinds of node need values in the column; if they have them, leave "
-                          "rule_column out.")
+                          "Both kinds of node need values in its column; if they have them, leave "
+                          "the rule out.")
     return allowed
 
 

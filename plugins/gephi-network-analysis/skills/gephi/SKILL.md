@@ -9,12 +9,12 @@ description: |
   and ship every map with its caption.
 metadata:
   author: Matt Artz
-  version: "1.26.1"
+  version: "1.27.0"
 ---
 
 # Gephi Network Analysis Skill
 
-*Skill version 1.26.1. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
+*Skill version 1.27.0. If commands or tools mentioned here seem missing, the installed plugin is outdated; see the README's Updating section.*
 
 You have access to 126 MCP tools from the `gephi-ai` server (tool names start with `gephi_`; fully-qualified names may include a server namespace) for controlling Gephi Desktop. Use them to build, analyze, style, and export network graphs.
 
@@ -145,7 +145,7 @@ The full five-pass Beautiful Graph Recipe (settings, preview values, and trouble
 - Tools that clear, bulk-remove, merge, extract, or prune the graph take an undo snapshot first and report `undo_available`; `gephi_undo` restores it. Verify after each such step before taking the next. Run `gephi_remove_isolates` with `dry_run` first and say how many would go. These take no snapshot: `gephi_remove_node`, `gephi_remove_edge`, and `gephi_apply_filter` or `gephi_apply_filters` with `action="column"` (it writes a column). Call `gephi_snapshot` first if you may need to undo one of them, or before a risky run of small edits.
 - For "what if X were gone", use `gephi_whatif`: it edits a throwaway copy and reports the change, and the real graph is never touched.
 - For "does this finding depend on how the ties were coded", use `gephi_edge_sensitivity`: it re-measures a claim with weak or uncertain ties dropped and per edge type, reports how many definitions it holds in, and changes nothing in Gephi.
-- For "these groups keep to themselves" or "this network is clustered / splits into communities", compare with chance before reporting it: `gephi_group_mixing` shuffles the group labels (a large group keeps most ties inside even at random), and `gephi_compare_to_random` rewires the graph keeping every degree (hubs alone produce clustering and communities). For a projection of two-mode data, run it in the two-mode workspace with `mode_column` and `keep`: shared events alone make a projection clustered. Ask whether a rule decided who could join what (one chamber, one sex, one site); if so, name it with `rule_column`. Report their `sentence`; a share above 0.05 is within what chance produces.
+- For "these groups keep to themselves" or "this network is clustered / splits into communities", compare with chance before reporting it: `gephi_group_mixing` shuffles the group labels (a large group keeps most ties inside even at random), and `gephi_compare_to_random` rewires the graph keeping every degree (hubs alone produce clustering and communities). For a projection of two-mode data, run it in the two-mode workspace with `mode_column` and `keep`: shared events alone make a projection clustered. Ask whether a rule decided who could join what (one chamber, one sex, one site); if so, name it with `rule_column`, or with `time_column` and `time_rule` when it is about time (only earlier sources, only events while a person was there). Report their `sentence`; a share above 0.05 is within what chance produces.
 - To keep outlier nodes in frame, prefer strong gravity at a small value over deleting them.
 - See references/filtering.md for turning a plain-language filter into a Gephi filter.
 

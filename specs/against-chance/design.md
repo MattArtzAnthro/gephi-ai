@@ -239,7 +239,9 @@ The walks before the first shuffle move about 20 memberships for each recorded o
 shuffles. When the two shares fall on different sides of 0.05 but differ by less than twice their
 standard error, the sentence says they are too close to tell apart.
 
-Not covered: a rule about time. It has to be stated as a limit when it applies.
+A time rule is the same thing with a different test: `time_span` turns a cell into its first and last
+day, and `TIME_RULES` compares two spans. The sampler and its proofs hold for any rule, so they do not
+change. `time_rule` has no default, because the wrong direction would be a silent error.
 
 ## Divided is not correctly divided [R8]
 

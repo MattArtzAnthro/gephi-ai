@@ -382,6 +382,101 @@ def test_r7_5_a_rule_that_leaves_no_other_table_is_refused():
         list(chance.shuffled_memberships(pairs, 20, 1, chance.membership_rule(values, pairs)))
 
 
+# ─── R7.8 to R7.10: time ─────────────────────────────────────────────────────
+
+#: node, partner, and whether the partner is allowed when it must be no later, no earlier, overlap
+TIMES = [
+    (2001, 2000, (True, False, False)), (2000, 2001, (False, True, False)),
+    (2001, 2001, (True, True, True)), ("2001", 2001.0, (True, True, True)),
+    ("2001", "2001-12-31", (True, True, True)), ("2001-05", "2001-06", (False, True, False)),
+    ("2001-05-02", "2001-05-01", (True, False, False)), ("2001-05-02 09:30", "2001-05-02", (True,) * 3),
+    ("1990/2005", 1998, (True, True, True)), ("1990/2005", 2006, (False, True, False)),
+    ("1990/2005", 1989, (True, False, False)), ("1990/", 2050, (True, True, True)),
+    ("/1990", 1991, (False, True, False)), ("1990/1995", "1995/2000", (True, True, True)),
+    ("2001", "2001-01-01", (True, True, True)), ("2001-05", "2001-05-01", (True, True, True)),
+    (-500, -400, (False, True, False)), (None, 1990, (True,) * 3), (1990, " ", (True,) * 3),
+]
+
+
+@pytest.mark.parametrize("order, column", [("not_later", 0), ("not_earlier", 1), ("overlap", 2)])
+@pytest.mark.parametrize("node, partner, allowed", TIMES)
+def test_r7_8_times_fit_as_the_rule_says(node, partner, allowed, order, column):
+    # b and c are far apart in time, so the rule always forbids something.
+    pairs = [("n", "x"), ("y", "p"), ("b", "q"), ("c", "r")]
+    times = {"n": node, "p": partner, "b": 1, "q": 1, "c": 9000, "r": 9000}
+    rule = chance.membership_rule({}, pairs, times=times, order=order)
+    assert ("p" in rule["n"]) is allowed[column]
+
+
+@pytest.mark.parametrize("bad", ["spring", "1990-2005", "2001-13", "2001-02-32", 2001.5, "2005/1990",
+                                 "1990/1995/2000", "/", True])
+def test_r7_9_a_time_that_cannot_be_read_is_refused_by_name(bad):
+    with pytest.raises(chance.ChanceError) as refused:
+        chance.membership_rule({}, [("n", "p"), ("m", "q")], times={"n": bad}, order="not_later")
+    assert str(bad) in str(refused.value) and " n " in f" {refused.value} "
+    assert "1990/2005" in str(refused.value)
+
+
+def test_r7_10_both_rules_must_permit():
+    pairs = [("n", "x"), ("a", "p"), ("b", "q"), ("c", "r")]
+    values = {"n": "A", "p": "A", "q": "A", "r": "B", "a": "A", "b": "A", "c": "B"}
+    times = {"n": 2000, "p": 1999, "q": 2001, "r": 1999, "a": 2005, "b": 2005, "c": 2005}
+    rule = chance.membership_rule(values, pairs, times=times, order="not_later")
+    assert set(rule["n"]) == {"x", "p"}
+
+
+def test_a_rule_too_large_to_list_is_refused(monkeypatch):
+    monkeypatch.setattr(chance, "RULE_MAX_PLACES", 5)
+    pairs = [("a", "p"), ("b", "q"), ("b", "r")]
+    times = {"a": 1, "p": 1, "b": 2, "q": 2, "r": 2}
+    with pytest.raises(chance.ChanceError, match="distinct"):
+        chance.membership_rule({}, pairs, times=times, order="overlap")
+    monkeypatch.setattr(chance, "RULE_MAX_PLACES", 6)
+    assert chance.membership_rule({}, pairs, times=times, order="overlap")
+
+
+def eras(seed):
+    """People and events of two periods, attended at random within each."""
+    pairs, values = cohorts(seed)
+    return pairs, {n: "1950/1960" if v == "A" else "1990/2000" for n, v in values.items()}
+
+
+async def test_r7_8_the_tool_puts_a_split_down_to_time(monkeypatch, ledger):  # noqa: F811
+    use(monkeypatch, graph_of(*eras(2)))
+    out = await run(rule_column=None, time_column="chamber", time_rule="overlap")
+    assert out["success"], out
+    assert (out["time_column"], out["time_rule"]) == ("chamber", "overlap")
+    assert "rule_column" not in out
+    assert out["without_rule"]["modularity"]["share"] <= 0.05 < out["chance"]["modularity"]["share"]
+    assert ledger.entries[-1]["time_rule"] == "overlap"
+    assert "without_rule" in ledger.entries[-1]
+
+
+async def test_r7_10_the_tool_takes_both_rules(monkeypatch, ledger):  # noqa: F811
+    pairs, values = cohorts(2)
+    rec = graph_of(pairs, values)
+    for node in rec.node_list:
+        node["attributes"]["When"] = 2001 if node["id"] != "a0" else None
+    use(monkeypatch, rec)
+    out = await run(time_column="when", time_rule="not_later")
+    assert out["success"], out
+    assert out["rule_column"] == "chamber" and out["time_column"] == "when"
+    assert any("1 node(s) have no value in 'when'" in n for n in out["notes"])
+
+
+@pytest.mark.parametrize("given", [
+    {"time_column": "chamber"}, {"time_rule": "overlap"},
+    {"time_column": "chamber", "time_rule": "before"},
+    {"time_column": "chamber", "time_rule": "overlap", "mode_column": None, "keep": None},
+])
+async def test_r7_9_a_time_rule_not_fully_given_is_refused_before_any_request(
+        monkeypatch, ledger, given):  # noqa: F811
+    rec = use(monkeypatch, graph_of(*eras(2)))
+    out = await run(rule_column=None, **given)
+    assert not out["success"] and "time_rule" in out["error"]
+    assert rec.calls == []
+
+
 # ─── The tool ─────────────────────────────────────────────────────────────────
 
 class TwoColumns(Recorder):

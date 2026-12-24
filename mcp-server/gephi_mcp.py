@@ -5272,7 +5272,8 @@ async def _read_rule(rule_column: str, nodes: list[dict[str, Any]]) -> dict[str,
 
 
 async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed: int | None,
-                              rule_column: str | None) -> str:
+                              rule_column: str | None, time_column: str | None,
+                              time_rule: str | None) -> str:
     """gephi_compare_to_random for two-mode data: the projection against shuffled memberships."""
     read = await _read_whole_graph(mode_column, CHANCE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
     if not read.get("success"):
@@ -5282,15 +5283,19 @@ async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed:
                        for n in read["nodes"]],
              "edges": [{"source": str(e["source"]), "target": str(e["target"])}
                        for e in read["edges"]]}
-    values: dict[str, Any] = {}
-    if rule_column is not None:
-        rule = await _read_rule(rule_column, read["nodes"])
+    ruled = {k: v for k, v in (("rule_column", rule_column), ("time_column", time_column),
+                               ("time_rule", time_rule)) if v is not None}
+    held: dict[str, dict[str, Any]] = {"rule_column": {}, "time_column": {}}
+    for which in [w for w in held if w in ruled]:
+        rule = await _read_rule(ruled[which], read["nodes"])
         if not rule.get("success"):
             return fmt(rule)
-        values = rule["values"]
+        held[which] = rule["values"]
     try:
         kept, pairs, within, unplaced = memberships(graph, mode_column, keep)
-        allowed = None if rule_column is None else chance.membership_rule(values, pairs)
+        allowed = await asyncio.to_thread(
+            chance.membership_rule, held["rule_column"], pairs, times=held["time_column"],
+            order=time_rule or "overlap") if ruled else None
         most = chance.most_shared_ties(pairs)
         if most > PROJECTION_MAX_TIES:
             raise ValueError(
@@ -5302,16 +5307,18 @@ async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed:
     except ValueError as refused:
         return fmt({"success": False, "error": str(refused)})
     notes = set_aside_notes(within, unplaced, mode_column)
-    ruled: dict[str, Any] = {}
     recorded: dict[str, Any] = {}
-    if rule_column is not None:
-        ruled = {"rule_column": rule_column}
+    if ruled:
         recorded = {**ruled, "without_rule": {k: v["share"]
                                               for k, v in result["without_rule"].items()}}
-        unruled = sum(not chance.rule_values(values[n]) for n in {n for p in pairs for n in p})
-        if unruled:
-            notes.append(f"{unruled:,} node(s) have no value in {rule_column!r}, so the rule "
-                         "left them open to every partner")
+        for which, column in (("rule_column", rule_column), ("time_column", time_column)):
+            if column is None:
+                continue
+            blank = sum(not chance.rule_values(held[which][n])
+                        for n in {n for p in pairs for n in p})
+            if blank:
+                notes.append(f"{blank:,} node(s) have no value in {column!r}, so that rule left "
+                             "them open to every partner")
         stuck = result["never_moved"]
         if stuck:
             notes.append(f"{stuck:,} of {result['memberships']:,} memberships were the same in "
@@ -5330,7 +5337,9 @@ async def _compare_projection(mode_column: str, keep: str, rewirings: int, seed:
 async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
                                   seed: int | None = None, mode_column: str | None = None,
                                   keep: str | None = None,
-                                  rule_column: str | None = None) -> str:
+                                  rule_column: str | None = None,
+                                  time_column: str | None = None,
+                                  time_rule: str | None = None) -> str:
     """Is the graph more clustered, or more divided into groups, than its degrees alone make it?
 
     Read-only. A graph with a few hubs shows clustering and communities whatever made its ties.
@@ -5357,8 +5366,13 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
     both carry; a person is then placed only at events sharing a value. "|" separates several
     values, and a node with none is open to all. The comparison is made both ways, `chance`
     under the rule and `without_rule` ignoring it, and the sentence says when the rule accounts
-    for the pattern. Refused when a recorded membership breaks the rule. A rule about time (a
-    paper cites only earlier ones) cannot be given this way; say so if one applies.
+    for the pattern. Refused when a recorded membership breaks the rule.
+
+    time_column and time_rule: the same for time, alone or with rule_column. time_column holds a
+    year, month, day (1998-05-02) or range (1990/2005) on both kinds of node. time_rule says how
+    the partner's time must stand to the kept node's: "not_later" (a paper uses only sources out
+    by then), "not_earlier" (people join events only after they arrive), or "overlap" (people
+    attend events held while they were there).
 
     The share is the fraction of rewired graphs scoring at least the observed value, (k + 1) /
     (n + 1), never 0. Above 0.05 the sentence says the value is within what rewiring produces.
@@ -5375,16 +5389,23 @@ async def gephi_compare_to_random(rewirings: int = chance.REWIRINGS,
         chance.check_range("rewirings", rewirings, chance.REWIRINGS_RANGE)
     except chance.ChanceError as refused:
         return fmt({"success": False, "error": str(refused)})
+    if (time_column is None) != (time_rule is None) or (
+            time_rule is not None and time_rule not in chance.TIME_RULES):
+        return fmt({"success": False,
+                    "error": "time_column and time_rule go together, and time_rule is one of "
+                             f"{', '.join(chance.TIME_RULES)}: how the partner's time must stand "
+                             "to the kept node's."})
     if (mode_column is None) != (keep is None):
         return fmt({"success": False,
                     "error": "mode_column and keep go together: the column that separates the two "
                              "kinds of node, and the kind whose shared ties are measured."})
     if mode_column is not None and keep is not None:
-        return await _compare_projection(mode_column, keep, rewirings, seed, rule_column)
-    if rule_column is not None:
+        return await _compare_projection(mode_column, keep, rewirings, seed, rule_column,
+                                         time_column, time_rule)
+    if rule_column is not None or time_rule is not None:
         return fmt({"success": False,
-                    "error": "rule_column needs mode_column and keep: it says which of the kept "
-                             "nodes could belong to which partners in two-mode data."})
+                    "error": "rule_column and time_rule need mode_column and keep: they say which "
+                             "of the kept nodes could belong to which partners in two-mode data."})
     read = await _read_whole_graph("label", STRUCTURE_MAX_EDGES, _TOO_BIG_TO_COMPARE)
     if not read.get("success"):
         return fmt(read)

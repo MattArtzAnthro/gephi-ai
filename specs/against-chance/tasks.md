@@ -1,8 +1,8 @@
 # Implementation Plan
 
 ## Progress Summary
-- **Total Tasks**: 8
-- **Completed**: 8
+- **Total Tasks**: 9
+- **Completed**: 9
 - **Remaining**: 0
 - **Progress**: 100%
 
@@ -62,3 +62,7 @@ _Completed tasks are ticked in place below._
 - [x] 8. The warning that divided is not correctly divided
   - Test first: tests/test_chance_rules.py::test_r8_1_divided_is_not_said_to_be_rightly_divided (fails: no warning yet)
   - Requirements: [R8.1]
+
+- [x] 9. `chance.time_span` and the `time_column` and `time_rule` arguments
+  - Test first: tests/test_chance_rules.py::test_r7_8_times_fit_as_the_rule_says (fails: no time rule yet)
+  - Requirements: [R7.8], [R7.9], [R7.10]

@@ -50,6 +50,13 @@ On a small graph with an edge column and a numeric node column (the legend netwo
     legend_follows_setting with edge.color set back to "mixed", the legend drops the edge colour
                            key and says why
 
+On two cohorts of people, each with its own events (the rules network):
+
+    rule_accounts          shuffles that obey the cohort column put the split down to it, the ones
+                           that ignore it do not, and nothing in Gephi changes
+    time_rule_accounts     the same from a column of numbers (each cohort's year)
+    rule_broken_refused    after one tie across the cohorts, the comparison is refused by name
+
 Every network gets its own project, so this DISCARDS the project open in that Gephi. Run it
 against a second Gephi on its own port (see live_smoke_test.py for the command); GEPHI_API_URL
 must be set, so it never reaches a Gephi on the default port by accident:
@@ -449,6 +456,45 @@ async def check_legends(workdir: Path) -> list[tuple[str, bool, str]]:
     return results
 
 
+async def check_rules(workdir: Path) -> list[tuple[str, bool, str]]:
+    """The rule and time columns as Gephi returns them, not as the unit suite's stand-in does."""
+    import random
+
+    import networkx as nx
+
+    results: list[tuple[str, bool, str]] = []
+    rng = random.Random(3)
+    graph = nx.Graph()
+    for cohort, year in (("A", 1960), ("B", 1990)):
+        people = [f"{cohort}{i}" for i in range(20)]
+        events = [f"{cohort}-event{i}" for i in range(14)]
+        for kind, names in (("person", people), ("event", events)):
+            graph.add_nodes_from(names, kind=kind, cohort=cohort, year=year)
+        graph.add_edges_from((p, e) for e in events for p in rng.sample(people, 3))
+    path = workdir / "rules.gexf"
+    nx.write_gexf(graph, path)
+    await call(g.gephi_create_project, name="rules network")
+    imported = await call(g.gephi_import_file, file=str(path))
+    if not imported.get("success"):
+        return [("import", False, str(imported)[:200])]
+    before = await call(g.gephi_get_graph_stats)
+    asked = {"mode_column": "kind", "keep": "person", "rewirings": 60, "seed": 1}
+    for prop, rule in (("rule_accounts", {"rule_column": "cohort"}),
+                       ("time_rule_accounts", {"time_column": "year", "time_rule": "overlap"})):
+        out = await call(g.gephi_compare_to_random, **asked, **rule)
+        shares = [out.get(w, {}).get("modularity", {}).get("share")
+                  for w in ("without_rule", "chance")]
+        results.append((prop, bool(out.get("success") and shares[0] <= 0.05 < shares[1]
+                                   and await call(g.gephi_get_graph_stats) == before),
+                        f"modularity share without {shares[0]}, with {shares[1]} "
+                        f"{out.get('error', '')}"))
+    await call(g.gephi_add_edge, source="A0", target="B-event0")
+    out = await call(g.gephi_compare_to_random, **asked, rule_column="cohort")
+    results.append(("rule_broken_refused", not out.get("success")
+                    and "A0 in B-event0" in str(out.get("error")), str(out.get("error"))[:90]))
+    return results
+
+
 async def main() -> int:
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -458,6 +504,10 @@ async def main() -> int:
             print(f"  {'PASS' if ok else 'FAIL'}  {prop:22s} {detail}")
         print("\n== legend network: 6 nodes, 6 edges, an edge column and a numeric node column")
         for prop, ok, detail in await check_legends(Path(tmp)):
+            failures += not ok
+            print(f"  {'PASS' if ok else 'FAIL'}  {prop:22s} {detail}")
+        print("\n== rules network: two cohorts of 20 people and 14 events")
+        for prop, ok, detail in await check_rules(Path(tmp)):
             failures += not ok
             print(f"  {'PASS' if ok else 'FAIL'}  {prop:22s} {detail}")
         for name, graph in networks().items():

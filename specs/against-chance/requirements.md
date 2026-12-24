@@ -107,6 +107,9 @@ pattern the rule makes, or miss one it hides.
 5. IF a recorded membership breaks the rule, the rule forbids nothing, or no permitted rearrangement is found THEN the server SHALL refuse and say why.
 6. IF a rule column is given without the mode column and the mode to keep THEN the server SHALL refuse.
 7. The result SHALL count the recorded memberships that every shuffle under the rule kept, and a note SHALL say so when there are any.
+8. WHEN the user names a time column and a time rule THEN every shuffle SHALL place a node only with a partner whose time fits: no later than the node's (`not_later`), no earlier (`not_earlier`), or overlapping (`overlap`). A time is a year, a month, a day, or a range of them written `start/end`; the shorter one covers all of its span, and a node or partner with no time is open to all.
+9. IF a time cannot be read, the time column and time rule are not given together, or the rule is unknown THEN the server SHALL refuse and name the value or the choices.
+10. WHEN both a rule column and a time rule are given THEN a membership SHALL be permitted only by both.
 
 ### Requirement 8: Divided is not the same as correctly divided [R8]
 **User Story:** As a researcher, I want to be told that a network more divided than chance can still
